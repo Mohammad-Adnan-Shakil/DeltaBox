@@ -1,0 +1,165 @@
+{
+  "generated_at": "2026-10-18T10:17:43.598799",
+  "feature_names": [
+    "career_avg_finish",
+    "career_wins",
+    "career_poles",
+    "recent_5_avg",
+    "recent_10_avg",
+    "circuit_avg_finish",
+    "circuit_appearances",
+    "season_avg_finish",
+    "grid_position",
+    "team_avg_finish",
+    "years_experience",
+    "championship_position"
+  ],
+  "dataset": {
+    "samples": 1951,
+    "features": 12
+  },
+  "splits": {
+    "random_80_20": {
+      "train_samples": 1560,
+      "test_samples": 391,
+      "models": {
+        "random_forest": {
+          "metrics": {
+            "mae": 2.1852449643000256,
+            "r2": 0.656309332409366,
+            "within_3_positions_pct": 72.89002557544757
+          },
+          "top_5_feature_importances": [
+            {
+              "feature": "grid_position",
+              "importance": 0.559384037509854
+            },
+            {
+              "feature": "season_avg_finish",
+              "importance": 0.09359626654458866
+            },
+            {
+              "feature": "recent_10_avg",
+              "importance": 0.08958830182733805
+            },
+            {
+              "feature": "career_avg_finish",
+              "importance": 0.08958351946292178
+            },
+            {
+              "feature": "years_experience",
+              "importance": 0.045896421097353986
+            }
+          ]
+        },
+        "xgboost": {
+          "metrics": {
+            "mae": 2.257303237915039,
+            "r2": 0.6387869119644165,
+            "within_3_positions_pct": 72.37851662404093
+          },
+          "top_5_feature_importances": [
+            {
+              "feature": "grid_position",
+              "importance": 0.4046570658683777
+            },
+            {
+              "feature": "season_avg_finish",
+              "importance": 0.14039957523345947
+            },
+            {
+              "feature": "recent_10_avg",
+              "importance": 0.0832039937376976
+            },
+            {
+              "feature": "career_wins",
+              "importance": 0.06621334701776505
+            },
+            {
+              "feature": "years_experience",
+              "importance": 0.05489817261695862
+            }
+          ]
+        }
+      }
+    },
+    "time_based_2024_to_2025": {
+      "train_condition": "season_year <= 2024",
+      "test_condition": "season_year == 2025",
+      "train_samples": 1621,
+      "test_samples": 330,
+      "models": {
+        "random_forest": {
+          "metrics": {
+            "mae": 2.222746791877894,
+            "r2": 0.626950694382445,
+            "within_3_positions_pct": 73.33333333333333
+          },
+          "top_5_feature_importances": [
+            {
+              "feature": "grid_position",
+              "importance": 0.5020811956853644
+            },
+            {
+              "feature": "recent_10_avg",
+              "importance": 0.13351255207756804
+            },
+            {
+              "feature": "season_avg_finish",
+              "importance": 0.10306314515671901
+            },
+            {
+              "feature": "career_avg_finish",
+              "importance": 0.09874019019368818
+            },
+            {
+              "feature": "years_experience",
+              "importance": 0.0475520839572368
+            }
+          ]
+        },
+        "xgboost": {
+          "metrics": {
+            "mae": 2.443953514099121,
+            "r2": 0.5578550100326538,
+            "within_3_positions_pct": 67.87878787878789
+          },
+          "top_5_feature_importances": [
+            {
+              "feature": "grid_position",
+              "importance": 0.3932996392250061
+            },
+            {
+              "feature": "season_avg_finish",
+              "importance": 0.13716022670269012
+            },
+            {
+              "feature": "recent_10_avg",
+              "importance": 0.08744355291128159
+            },
+            {
+              "feature": "career_poles",
+              "importance": 0.06039946526288986
+            },
+            {
+              "feature": "career_avg_finish",
+              "importance": 0.057607777416706085
+            }
+          ]
+        }
+      },
+      "baselines": {
+        "grid_position": {
+          "mae": 2.693939393939394,
+          "r2": 0.2882971127263406,
+          "within_3_positions_pct": 72.12121212121212
+        },
+        "recent_5_avg_fallback_grid": {
+          "mae": 3.26010101010101,
+          "r2": 0.2367084561538415,
+          "within_3_positions_pct": 54.848484848484844
+        }
+      }
+    }
+  }
+}

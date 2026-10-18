@@ -216,6 +216,8 @@ def build_training_dataset(conn):
     
     features_list = []
     targets = []
+    season_years = []
+    race_dates = []
     
     print(f"📊 Building training dataset from {len(rows)} completed races...")
     
@@ -244,6 +246,8 @@ def build_training_dataset(conn):
             
             features_list.append(features)
             targets.append(finish_pos)
+            season_years.append(season_year)
+            race_dates.append(race_date)
             
         except Exception as e:
             print(f"  ⚠️  Error processing race {result_id}: {e}")
@@ -253,7 +257,9 @@ def build_training_dataset(conn):
     
     df = pd.DataFrame(features_list)
     df['target_finish_position'] = targets
-    
+    df['season_year'] = season_years
+    df['race_date'] = race_dates
+
     return df
 
 
