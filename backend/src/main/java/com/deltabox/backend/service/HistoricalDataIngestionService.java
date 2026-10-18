@@ -33,6 +33,8 @@ public class HistoricalDataIngestionService {
 
     private static final String ERGAST_BASE_URL = "https://api.jolpi.ca/ergast/f1";
     private static final int RATE_LIMIT_DELAY_MS = 500;
+    private static final int API_PAGE_LIMIT = 100;
+    private static final int MAX_PAGINATION_PAGES = 200;
     private static final DateTimeFormatter DATE_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd");
     
     // Progress tracking for async operations
@@ -77,12 +79,12 @@ public class HistoricalDataIngestionService {
     /**
      * Ingests all F1 historical data from 1950 to current year (async)
      */
-    @Async
+    @Async("asyncIngestionExecutor")
     public void ingestAllHistoricalData(String jobId, Integer fromYear, Integer toYear) {
         ingestAllHistoricalData(jobId, fromYear, toYear, false);
     }
 
-    @Async
+    @Async("asyncIngestionExecutor")
     public void ingestAllHistoricalData(String jobId, Integer fromYear, Integer toYear, boolean force) {
         log.info("🚀 Starting full F1 historical data ingestion ({}-{})", fromYear, toYear);
         
@@ -256,16 +258,16 @@ public class HistoricalDataIngestionService {
      * Fetches all races for a given season
      */
     @SuppressWarnings("unchecked")
-    private List<Map<String, Object>> fetchRaces(Integer year) {
+    List<Map<String, Object>> fetchRaces(Integer year) {
         List<Map<String, Object>> races = new ArrayList<>();
         int offset = 0;
-        int limit = 1000;
-        boolean hasMore = true;
+        int total = Integer.MAX_VALUE;
+        int page = 0;
 
-        while (hasMore) {
+        while (offset < total && page++ < MAX_PAGINATION_PAGES) {
             try {
                 String url = String.format("%s/%d/races.json?offset=%d&limit=%d", 
-                        ERGAST_BASE_URL, year, offset, limit);
+                        ERGAST_BASE_URL, year, offset, API_PAGE_LIMIT);
                 Map<String, Object> response = restTemplate.getForObject(url, Map.class);
 
                 if (response == null || !response.containsKey("MRData")) {
@@ -273,18 +275,16 @@ public class HistoricalDataIngestionService {
                 }
 
                 Map<String, Object> mrData = (Map<String, Object>) response.get("MRData");
+                total = readInt(mrData.get("total"), total);
                 Map<String, Object> raceTable = (Map<String, Object>) mrData.get("RaceTable");
                 if (raceTable == null) break;
 
                 List<Map<String, Object>> raceList = (List<Map<String, Object>>) raceTable.get("Races");
                 if (raceList == null || raceList.isEmpty()) {
-                    hasMore = false;
+                    break;
                 } else {
                     races.addAll(raceList);
-                    offset += limit;
-                    if (raceList.size() < limit) {
-                        hasMore = false;
-                    }
+                    offset += readInt(mrData.get("limit"), raceList.size());
                 }
 
                 Thread.sleep(RATE_LIMIT_DELAY_MS);
@@ -298,6 +298,9 @@ public class HistoricalDataIngestionService {
             }
         }
 
+        if (page > MAX_PAGINATION_PAGES) {
+            throw new RuntimeException("Pagination limit exceeded while fetching races for " + year);
+        }
         return races;
     }
 
@@ -305,16 +308,16 @@ public class HistoricalDataIngestionService {
      * Fetches all results for a given season
      */
     @SuppressWarnings("unchecked")
-    private List<Map<String, Object>> fetchResults(Integer year) {
+    List<Map<String, Object>> fetchResults(Integer year) {
         List<Map<String, Object>> results = new ArrayList<>();
         int offset = 0;
-        int limit = 1000;
-        boolean hasMore = true;
+        int total = Integer.MAX_VALUE;
+        int page = 0;
 
-        while (hasMore) {
+        while (offset < total && page++ < MAX_PAGINATION_PAGES) {
             try {
                 String url = String.format("%s/%d/results.json?offset=%d&limit=%d", 
-                        ERGAST_BASE_URL, year, offset, limit);
+                        ERGAST_BASE_URL, year, offset, API_PAGE_LIMIT);
                 Map<String, Object> response = restTemplate.getForObject(url, Map.class);
 
                 if (response == null || !response.containsKey("MRData")) {
@@ -322,27 +325,30 @@ public class HistoricalDataIngestionService {
                 }
 
                 Map<String, Object> mrData = (Map<String, Object>) response.get("MRData");
+                total = readInt(mrData.get("total"), total);
                 Map<String, Object> raceTable = (Map<String, Object>) mrData.get("RaceTable");
                 if (raceTable == null) break;
 
                 List<Map<String, Object>> raceList = (List<Map<String, Object>>) raceTable.get("Races");
                 if (raceList == null || raceList.isEmpty()) {
-                    hasMore = false;
+                    break;
                 } else {
                     // Extract results from races
+                    int returnedRows = 0;
                     for (Map<String, Object> race : raceList) {
                         List<Map<String, Object>> raceResults = (List<Map<String, Object>>) 
                                 race.getOrDefault("Results", new ArrayList<>());
+                        returnedRows += raceResults.size();
                         raceResults.forEach(r -> {
                             r.put("raceData", race); // Attach race info to each result
                             results.add(r);
                         });
                     }
 
-                    offset += limit;
-                    if (raceList.size() < limit) {
-                        hasMore = false;
+                    if (returnedRows == 0) {
+                        break;
                     }
+                    offset += pageAdvance(mrData.get("limit"), returnedRows);
                 }
 
                 Thread.sleep(RATE_LIMIT_DELAY_MS);
@@ -356,6 +362,9 @@ public class HistoricalDataIngestionService {
             }
         }
 
+        if (page > MAX_PAGINATION_PAGES) {
+            throw new RuntimeException("Pagination limit exceeded while fetching results for " + year);
+        }
         return results;
     }
 
@@ -363,16 +372,16 @@ public class HistoricalDataIngestionService {
      * Fetches all qualifying results for a given season
      */
     @SuppressWarnings("unchecked")
-    private List<Map<String, Object>> fetchQualifying(Integer year) {
+    List<Map<String, Object>> fetchQualifying(Integer year) {
         List<Map<String, Object>> qualifying = new ArrayList<>();
         int offset = 0;
-        int limit = 1000;
-        boolean hasMore = true;
+        int total = Integer.MAX_VALUE;
+        int page = 0;
 
-        while (hasMore) {
+        while (offset < total && page++ < MAX_PAGINATION_PAGES) {
             try {
                 String url = String.format("%s/%d/qualifying.json?offset=%d&limit=%d", 
-                        ERGAST_BASE_URL, year, offset, limit);
+                        ERGAST_BASE_URL, year, offset, API_PAGE_LIMIT);
                 Map<String, Object> response = restTemplate.getForObject(url, Map.class);
 
                 if (response == null || !response.containsKey("MRData")) {
@@ -380,27 +389,30 @@ public class HistoricalDataIngestionService {
                 }
 
                 Map<String, Object> mrData = (Map<String, Object>) response.get("MRData");
+                total = readInt(mrData.get("total"), total);
                 Map<String, Object> raceTable = (Map<String, Object>) mrData.get("RaceTable");
                 if (raceTable == null) break;
 
                 List<Map<String, Object>> raceList = (List<Map<String, Object>>) raceTable.get("Races");
                 if (raceList == null || raceList.isEmpty()) {
-                    hasMore = false;
+                    break;
                 } else {
                     // Extract qualifying from races
+                    int returnedRows = 0;
                     for (Map<String, Object> race : raceList) {
                         List<Map<String, Object>> raceQualifying = (List<Map<String, Object>>) 
                                 race.getOrDefault("QualifyingResults", new ArrayList<>());
+                        returnedRows += raceQualifying.size();
                         raceQualifying.forEach(q -> {
                             q.put("raceData", race); // Attach race info to each qualifying result
                             qualifying.add(q);
                         });
                     }
 
-                    offset += limit;
-                    if (raceList.size() < limit) {
-                        hasMore = false;
+                    if (returnedRows == 0) {
+                        break;
                     }
+                    offset += pageAdvance(mrData.get("limit"), returnedRows);
                 }
 
                 Thread.sleep(RATE_LIMIT_DELAY_MS);
@@ -414,7 +426,29 @@ public class HistoricalDataIngestionService {
             }
         }
 
+        if (page > MAX_PAGINATION_PAGES) {
+            throw new RuntimeException("Pagination limit exceeded while fetching qualifying for " + year);
+        }
         return qualifying;
+    }
+
+    private int readInt(Object value, int fallback) {
+        if (value instanceof Number number) {
+            return number.intValue();
+        }
+        if (value instanceof String string) {
+            try {
+                return Integer.parseInt(string);
+            } catch (NumberFormatException ignored) {
+                return fallback;
+            }
+        }
+        return fallback;
+    }
+
+    private int pageAdvance(Object returnedLimit, int returnedRows) {
+        int apiLimit = readInt(returnedLimit, 0);
+        return apiLimit > 0 ? apiLimit : returnedRows;
     }
 
     /**

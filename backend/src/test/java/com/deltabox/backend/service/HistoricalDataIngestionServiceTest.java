@@ -13,6 +13,8 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.TransactionStatus;
+import org.springframework.test.web.client.MockRestServiceServer;
+import org.springframework.web.client.RestTemplate;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -24,6 +26,10 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Map;
 import java.util.Optional;
+import java.util.stream.IntStream;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
+import static org.springframework.http.MediaType.APPLICATION_JSON;
 
 @ExtendWith(MockitoExtension.class)
 public class HistoricalDataIngestionServiceTest {
@@ -58,12 +64,62 @@ public class HistoricalDataIngestionServiceTest {
     @Mock
     private TransactionStatus transactionStatus;
 
+    private RestTemplate restTemplate;
+    private MockRestServiceServer mockServer;
+
     @InjectMocks
     private HistoricalDataIngestionService ingestionService;
 
     private void configureTransactionManager() {
         when(transactionManager.getTransaction(any(TransactionDefinition.class)))
                 .thenReturn(transactionStatus);
+    }
+
+    @BeforeEach
+    void setUpRestTemplate() {
+        restTemplate = new RestTemplate();
+        mockServer = MockRestServiceServer.bindTo(restTemplate).build();
+        org.springframework.test.util.ReflectionTestUtils.setField(ingestionService, "restTemplate", restTemplate);
+    }
+
+    @Test
+    void fetchResultsPaginatesByApiPageLimitAndReturnsAllRows() {
+        mockResultsPage(0, 100, 250);
+        mockResultsPage(100, 100, 250);
+        mockResultsPage(200, 50, 250);
+
+        var results = ingestionService.fetchResults(2026);
+
+        assertThat(results).hasSize(250);
+        mockServer.verify();
+    }
+
+    @Test
+    void fetchResultsStopsWhenApiReturnsAnEmptyPage() {
+        mockResultsPage(0, 100, 250);
+        mockResultsPage(100, 0, 250);
+
+        var results = ingestionService.fetchResults(2026);
+
+        assertThat(results).hasSize(100);
+        mockServer.verify();
+    }
+
+    private void mockResultsPage(int offset, int resultCount, int total) {
+        StringBuilder rows = new StringBuilder();
+        IntStream.range(0, resultCount).forEach(index -> {
+            if (rows.length() > 0) {
+                rows.append(',');
+            }
+            rows.append("{\"driverId\":\"driver-").append(offset + index).append("\"}");
+        });
+        String body = "{\"MRData\":{\"total\":\"" + total + "\",\"limit\":\""
+                + resultCount + "\",\"offset\":\"" + offset
+                + "\",\"RaceTable\":{\"Races\":[{\"Results\":["
+                + rows + "]}]}}}";
+        mockServer.expect(requestTo("https://api.jolpi.ca/ergast/f1/2026/results.json?offset="
+                        + offset + "&limit=100"))
+                .andRespond(withSuccess(body, APPLICATION_JSON));
     }
 
     @Test
