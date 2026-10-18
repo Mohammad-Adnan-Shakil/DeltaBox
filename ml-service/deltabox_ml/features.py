@@ -5,8 +5,6 @@ position range of 1-20, so callers can distinguish missing values from a
 real finishing position.
 """
 
-from datetime import datetime
-
 import pandas as pd
 
 
@@ -258,6 +256,7 @@ def build_training_dataset(conn, min_season=None):
         cursor.close()
 
     samples = []
+    skipped_errors = []
     for row in rows:
         (
             result_id,
@@ -280,7 +279,7 @@ def build_training_dataset(conn, min_season=None):
                 grid_position,
             )
         except Exception as exc:
-            print(f"  Error processing result {result_id}: {exc}")
+            skipped_errors.append(f"result {result_id}: {exc}")
             continue
 
         samples.append(
@@ -291,6 +290,17 @@ def build_training_dataset(conn, min_season=None):
                 "race_date": race_date,
                 "driver_id": driver_id,
             }
+        )
+
+    print(f"Skipped {len(skipped_errors)} of {len(rows)} training rows.")
+    if skipped_errors:
+        print("First skipped-row errors:")
+        for error in skipped_errors[:5]:
+            print(f"  {error}")
+    if rows and len(skipped_errors) > len(rows) * 0.01:
+        raise RuntimeError(
+            f"Skipped {len(skipped_errors)} of {len(rows)} training rows, "
+            "exceeding the 1% limit."
         )
 
     return pd.DataFrame(
@@ -326,10 +336,24 @@ def resolve_race(conn, season, round):
     return result
 
 
-def resolve_driver(conn, driver_code, season, before_date):
-    """Resolve a driver code using season history, then latest prior history."""
+def resolve_driver(conn, driver_code, race_id, season, before_date):
+    """Resolve a driver code using target qualifying, then historical fallbacks."""
     cursor = conn.cursor()
     try:
+        cursor.execute(
+            """
+            SELECT hd.id
+            FROM historical_driver hd
+            JOIN historical_qualifying hq ON hq.driver_id = hd.id
+            WHERE hd.code = %s AND hq.race_id = %s
+            LIMIT 1
+            """,
+            (driver_code, race_id),
+        )
+        result = cursor.fetchone()
+        if result is not None:
+            return result[0]
+
         cursor.execute(
             """
             SELECT hd.id
@@ -370,10 +394,41 @@ def resolve_driver(conn, driver_code, season, before_date):
     return result[0]
 
 
-def resolve_constructor(conn, driver_id, before_date):
-    """Resolve the constructor from the driver's latest prior result."""
+def resolve_constructor(conn, driver_id, race_id, season, before_date):
+    """Resolve the target constructor using qualifying and result fallbacks."""
     cursor = conn.cursor()
     try:
+        cursor.execute(
+            """
+            SELECT constructor_id
+            FROM historical_qualifying
+            WHERE race_id = %s AND driver_id = %s
+            LIMIT 1
+            """,
+            (race_id, driver_id),
+        )
+        result = cursor.fetchone()
+        if result is not None and result[0] is not None:
+            return result[0]
+
+        cursor.execute(
+            """
+            SELECT hr.constructor_id
+            FROM historical_result hr
+            JOIN historical_race r ON r.id = hr.race_id
+            WHERE hr.driver_id = %s
+              AND r.season_year = %s
+              AND r.race_date < %s
+              AND hr.constructor_id IS NOT NULL
+            ORDER BY r.race_date DESC
+            LIMIT 1
+            """,
+            (driver_id, season, before_date),
+        )
+        result = cursor.fetchone()
+        if result is not None:
+            return result[0]
+
         cursor.execute(
             """
             SELECT hr.constructor_id
@@ -395,9 +450,11 @@ def resolve_constructor(conn, driver_id, before_date):
 
 def build_features_for_race(conn, driver_code, season, round, grid_position):
     """Resolve race entities and compute features for a prediction request."""
-    _, race_date, circuit_name = resolve_race(conn, season, round)
-    driver_id = resolve_driver(conn, driver_code, season, race_date)
-    constructor_id = resolve_constructor(conn, driver_id, race_date)
+    race_id, race_date, circuit_name = resolve_race(conn, season, round)
+    driver_id = resolve_driver(conn, driver_code, race_id, season, race_date)
+    constructor_id = resolve_constructor(
+        conn, driver_id, race_id, season, race_date
+    )
     return compute_features(
         conn,
         driver_id,

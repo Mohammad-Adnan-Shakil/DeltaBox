@@ -9,6 +9,7 @@ from deltabox_ml.features import (
     RaceNotFound,
     build_features_for_race,
     build_training_dataset,
+    resolve_constructor,
     resolve_driver,
     resolve_race,
 )
@@ -100,4 +101,93 @@ def test_resolve_race_rejects_unknown_round(db_connection):
 
 def test_resolve_driver_rejects_unknown_code(db_connection):
     with pytest.raises(DriverNotFound):
-        resolve_driver(db_connection, "ZZZ", 2025, date(2025, 12, 31))
+        resolve_driver(db_connection, "ZZZ", 0, 2025, date(2025, 12, 31))
+
+
+def _driver_id(db_connection, code):
+    cursor = db_connection.cursor()
+    try:
+        cursor.execute(
+            "SELECT id FROM historical_driver WHERE code = %s",
+            (code,),
+        )
+        return cursor.fetchone()[0]
+    finally:
+        cursor.close()
+
+
+def _training_row_for_race(db_connection, dataset, code, race_date):
+    driver_id = _driver_id(db_connection, code)
+    rows = dataset[
+        (dataset["driver_id"] == driver_id)
+        & (dataset["race_date"] == race_date)
+    ]
+    assert not rows.empty, f"No finished training row for {code} on {race_date}"
+    return rows.iloc[0]
+
+
+def _require_target_qualifying(db_connection, code):
+    cursor = db_connection.cursor()
+    try:
+        cursor.execute(
+            """
+            SELECT 1
+            FROM historical_driver hd
+            JOIN historical_qualifying hq ON hq.driver_id = hd.id
+            JOIN historical_race r ON r.id = hq.race_id
+            WHERE hd.code = %s
+              AND r.season_year = 2025
+              AND r.round = 1
+            LIMIT 1
+            """,
+            (code,),
+        )
+        if cursor.fetchone() is None:
+            pytest.skip(
+                f"No 2025 round 1 qualifying row exists for {code} in the test database"
+            )
+    finally:
+        cursor.close()
+
+
+def test_parity_for_team_switchers(db_connection):
+    dataset = build_training_dataset(db_connection, min_season=2025)
+    _, race_date, _ = resolve_race(db_connection, 2025, 1)
+
+    for code in ("HAM", "SAI"):
+        _require_target_qualifying(db_connection, code)
+        row = _training_row_for_race(db_connection, dataset, code, race_date)
+        serving_features = build_features_for_race(
+            db_connection, code, 2025, 1, row["grid_position"]
+        )
+        for name in FEATURE_NAMES:
+            message = (
+                f"{code} {name} mismatch at 2025 round 1; "
+                f"team_circuit_avg_finish={serving_features['team_circuit_avg_finish']}"
+            )
+            assert serving_features[name] == pytest.approx(row[name]), message
+
+
+def test_resolve_constructor_uses_target_qualifying_constructor(db_connection):
+    race_id, race_date, _ = resolve_race(db_connection, 2025, 1)
+    _require_target_qualifying(db_connection, "HAM")
+    ham_id = _driver_id(db_connection, "HAM")
+    constructor_id = resolve_constructor(
+        db_connection, ham_id, race_id, 2025, race_date
+    )
+
+    cursor = db_connection.cursor()
+    try:
+        cursor.execute(
+            "SELECT id FROM historical_constructor WHERE constructor_ref = 'ferrari'"
+        )
+        ferrari_id = cursor.fetchone()[0]
+        cursor.execute(
+            "SELECT id FROM historical_constructor WHERE constructor_ref = 'mercedes'"
+        )
+        mercedes_id = cursor.fetchone()[0]
+    finally:
+        cursor.close()
+
+    assert constructor_id == ferrari_id
+    assert constructor_id != mercedes_id
