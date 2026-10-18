@@ -36,7 +36,8 @@ public class AdminIngestionController {
     @PostMapping("/ingest/historical")
     public ResponseEntity<?> ingestAllHistoricalData(
             @RequestParam(required = false) Integer fromYear,
-            @RequestParam(required = false) Integer toYear) {
+            @RequestParam(required = false) Integer toYear,
+            @RequestParam(defaultValue = "false") boolean force) {
         log.info("🚀 Admin requested full historical data ingestion");
         
         // Set default years if not provided
@@ -54,7 +55,7 @@ public class AdminIngestionController {
             String jobId = UUID.randomUUID().toString();
             
             // Run ingestion asynchronously
-            ingestionService.ingestAllHistoricalData(jobId, startYear, endYear);
+            ingestionService.ingestAllHistoricalData(jobId, startYear, endYear, force);
             
             Map<String, Object> response = new HashMap<>();
             response.put("message", "Full historical data ingestion started");
@@ -63,6 +64,7 @@ public class AdminIngestionController {
             response.put("fromYear", startYear);
             response.put("toYear", endYear);
             response.put("totalYears", endYear - startYear + 1);
+            response.put("force", force);
             return ResponseEntity.accepted().body(response);
 
         } catch (Exception e) {
@@ -78,7 +80,9 @@ public class AdminIngestionController {
      * Triggers ingestion for a single season
      */
     @PostMapping("/ingest/year/{year}")
-    public ResponseEntity<?> ingestSingleYear(@PathVariable Integer year) {
+    public ResponseEntity<?> ingestSingleYear(
+            @PathVariable Integer year,
+            @RequestParam(defaultValue = "false") boolean force) {
         log.info("🚀 Admin requested ingestion for year: {}", year);
 
         if (year < 1950 || year > 2026) {
@@ -92,13 +96,14 @@ public class AdminIngestionController {
             String jobId = UUID.randomUUID().toString();
             
             // Run ingestion asynchronously
-            ingestionService.ingestAllHistoricalData(jobId, year, year);
+            ingestionService.ingestAllHistoricalData(jobId, year, year, force);
             
             Map<String, Object> response = new HashMap<>();
             response.put("message", "Season " + year + " ingestion started");
             response.put("status", "IN_PROGRESS");
             response.put("jobId", jobId);
             response.put("year", year);
+            response.put("force", force);
             return ResponseEntity.accepted().body(response);
 
         } catch (Exception e) {

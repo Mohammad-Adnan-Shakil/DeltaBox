@@ -11,6 +11,9 @@ import org.springframework.web.client.RestTemplate;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.Clock;
+import java.time.Year;
+import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
@@ -32,6 +35,7 @@ public class HistoricalDataIngestionService {
     
     // Progress tracking for async operations
     private static final Map<String, IngestionProgress> progressMap = new ConcurrentHashMap<>();
+    private Clock clock = Clock.systemUTC();
 
     @Autowired
     private RestTemplate restTemplate;
@@ -61,12 +65,22 @@ public class HistoricalDataIngestionService {
     @Autowired(required = false)
     private com.deltabox.backend.repository.HistoricalConstructorStandingsRepository constructorStandingsRepository;
 
+    void setClock(Clock clock) {
+        this.clock = clock;
+    }
+
     /**
      * Ingests all F1 historical data from 1950 to current year (async)
      */
     @Async
     @Transactional
     public void ingestAllHistoricalData(String jobId, Integer fromYear, Integer toYear) {
+        ingestAllHistoricalData(jobId, fromYear, toYear, false);
+    }
+
+    @Async
+    @Transactional
+    public void ingestAllHistoricalData(String jobId, Integer fromYear, Integer toYear, boolean force) {
         log.info("🚀 Starting full F1 historical data ingestion ({}-{})", fromYear, toYear);
         
         IngestionProgress progress = new IngestionProgress();
@@ -89,7 +103,8 @@ public class HistoricalDataIngestionService {
                     progressMap.put(jobId, progress);
                     
                     // Check if season already exists (sync strategy)
-                    if (seasonRepository.findByYear(year).isPresent()) {
+                    boolean currentYear = year == Year.now(clock).getValue();
+                    if (!force && !currentYear && seasonRepository.findByYear(year).isPresent()) {
                         log.info("⏭️  Season {} already exists, skipping", year);
                         continue;
                     }
@@ -106,7 +121,7 @@ public class HistoricalDataIngestionService {
             }
 
             long duration = System.currentTimeMillis() - startTime;
-            progress.setStatus("COMPLETED");
+            progress.setStatus(errors.isEmpty() ? "COMPLETED" : "COMPLETED_WITH_ERRORS");
             progress.setEndTime(new Date());
             progress.setDurationMs(duration);
             progress.setErrors(errors);
@@ -127,7 +142,7 @@ public class HistoricalDataIngestionService {
      * Ingests data for a single season
      */
     @Transactional
-    public void ingestSeason(Integer year) {
+    void ingestSeason(Integer year) {
         log.info("📅 Ingesting season: {}", year);
 
         try {
@@ -192,6 +207,7 @@ public class HistoricalDataIngestionService {
             throw new RuntimeException("Ingestion interrupted", e);
         } catch (Exception e) {
             log.error("❌ Error ingesting season {}: {}", year, e.getMessage(), e);
+            throw new RuntimeException("Season " + year + " ingestion failed", e);
         }
     }
 
@@ -225,7 +241,7 @@ public class HistoricalDataIngestionService {
 
         } catch (Exception e) {
             log.warn("Could not fetch season data for {}: {}", year, e.getMessage());
-            return null;
+            throw new RuntimeException("Failed to fetch season data for " + year, e);
         }
     }
 
@@ -271,7 +287,7 @@ public class HistoricalDataIngestionService {
                 throw new RuntimeException("Interrupted during race fetch", e);
             } catch (Exception e) {
                 log.warn("Error fetching races for {}: {}", year, e.getMessage());
-                hasMore = false;
+                throw new RuntimeException("Failed to fetch races for " + year, e);
             }
         }
 
@@ -329,7 +345,7 @@ public class HistoricalDataIngestionService {
                 throw new RuntimeException("Interrupted during results fetch", e);
             } catch (Exception e) {
                 log.warn("Error fetching results for {}: {}", year, e.getMessage());
-                hasMore = false;
+                throw new RuntimeException("Failed to fetch results for " + year, e);
             }
         }
 
@@ -387,7 +403,7 @@ public class HistoricalDataIngestionService {
                 throw new RuntimeException("Interrupted during qualifying fetch", e);
             } catch (Exception e) {
                 log.warn("Error fetching qualifying for {}: {}", year, e.getMessage());
-                hasMore = false;
+                throw new RuntimeException("Failed to fetch qualifying for " + year, e);
             }
         }
 
@@ -427,6 +443,7 @@ public class HistoricalDataIngestionService {
             throw new RuntimeException("Interrupted during driver standings fetch", e);
         } catch (Exception e) {
             log.warn("Error fetching driver standings for {}: {}", year, e.getMessage());
+            throw new RuntimeException("Failed to fetch driver standings for " + year, e);
         }
 
         return standings;
@@ -465,6 +482,7 @@ public class HistoricalDataIngestionService {
             throw new RuntimeException("Interrupted during constructor standings fetch", e);
         } catch (Exception e) {
             log.warn("Error fetching constructor standings for {}: {}", year, e.getMessage());
+            throw new RuntimeException("Failed to fetch constructor standings for " + year, e);
         }
 
         return standings;
@@ -514,6 +532,7 @@ public class HistoricalDataIngestionService {
 
         } catch (Exception e) {
             log.warn("⚠️  Error storing race: {}", e.getMessage());
+            throw new RuntimeException("Failed to store historical race", e);
         }
     }
 
@@ -521,7 +540,7 @@ public class HistoricalDataIngestionService {
      * Stores a race result in the database
      */
     @SuppressWarnings("unchecked")
-    private void storeResult(Map<String, Object> resultData) {
+    void storeResult(Map<String, Object> resultData) {
         try {
             // Get race info (attached by fetchResults)
             Map<String, Object> raceData = (Map<String, Object>) resultData.get("raceData");
@@ -569,7 +588,7 @@ public class HistoricalDataIngestionService {
 
             // Create or update result
             HistoricalResult result = resultRepository
-                    .findById(race.getId())
+                    .findByRaceIdAndDriverId(race.getId(), historicalDriver.getId())
                     .orElse(new HistoricalResult());
 
             result.setRaceId(race.getId());
@@ -609,6 +628,7 @@ public class HistoricalDataIngestionService {
 
         } catch (Exception e) {
             log.warn("⚠️  Error storing result: {}", e.getMessage());
+            throw new RuntimeException("Failed to store historical result", e);
         }
     }
 
@@ -683,6 +703,7 @@ public class HistoricalDataIngestionService {
 
         } catch (Exception e) {
             log.warn("⚠️  Error storing qualifying: {}", e.getMessage());
+            throw new RuntimeException("Failed to store qualifying result", e);
         }
     }
 
@@ -748,6 +769,7 @@ public class HistoricalDataIngestionService {
 
         } catch (Exception e) {
             log.warn("⚠️  Error storing driver standing: {}", e.getMessage());
+            throw new RuntimeException("Failed to store driver standing", e);
         }
     }
 
@@ -813,6 +835,7 @@ public class HistoricalDataIngestionService {
 
         } catch (Exception e) {
             log.warn("⚠️  Error storing constructor standing: {}", e.getMessage());
+            throw new RuntimeException("Failed to store constructor standing", e);
         }
     }
 
