@@ -10,6 +10,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.*;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestTemplate;
+import org.springframework.web.client.ResourceAccessException;
+import com.deltabox.backend.exception.MlServiceUnavailableException;
 
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -64,6 +66,8 @@ public class MLService {
             
             return mapToResponse(body);
             
+        } catch (ResourceAccessException e) {
+            throw new MlServiceUnavailableException("ML service is unavailable", e);
         } catch (Exception e) {
             log.error("Error calling ML service", e);
             throw new RuntimeException("Failed to get ML prediction: " + e.getMessage(), e);
@@ -242,6 +246,8 @@ public class MLService {
             
             return comparisonResponse;
             
+        } catch (ResourceAccessException e) {
+            throw new MlServiceUnavailableException("ML service is unavailable", e);
         } catch (Exception e) {
             log.error("Error calling ML service compare endpoint", e);
             throw new RuntimeException("Failed to get comparison from ML service: " + e.getMessage(), e);

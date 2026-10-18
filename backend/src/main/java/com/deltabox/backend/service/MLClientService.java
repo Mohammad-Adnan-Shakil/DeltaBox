@@ -2,6 +2,7 @@ package com.deltabox.backend.service;
 
 import com.deltabox.backend.dto.DriverIntelligenceResponse;
 import com.deltabox.backend.dto.DriverComparisonResponse;
+import com.deltabox.backend.exception.MlServiceUnavailableException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
@@ -11,6 +12,7 @@ import org.springframework.http.*;
 import org.springframework.stereotype.Service;
 import org.springframework.web.util.UriComponentsBuilder;
 import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestTemplate;
 
 import java.time.Duration;
@@ -109,6 +111,8 @@ public class MLClientService {
             
         } catch (HttpClientErrorException e) {
             throw new RuntimeException("ML service returned error: " + e.getStatusCode(), e);
+        } catch (ResourceAccessException e) {
+            throw new MlServiceUnavailableException("ML service is unavailable", e);
         } catch (Exception e) {
             log.error("Error calling ML service predict endpoint", e);
             throw new RuntimeException("Failed to get ML prediction: " + e.getMessage(), e);
@@ -142,6 +146,8 @@ public class MLClientService {
             
             return response.getBody();
             
+        } catch (ResourceAccessException e) {
+            throw new MlServiceUnavailableException("ML service is unavailable", e);
         } catch (Exception e) {
             log.error("Error calling ML service insights endpoint", e);
             throw new RuntimeException("Failed to get insights: " + e.getMessage(), e);
@@ -180,6 +186,8 @@ public class MLClientService {
             
             return response.getBody();
             
+        } catch (ResourceAccessException e) {
+            throw new MlServiceUnavailableException("ML service is unavailable", e);
         } catch (Exception e) {
             log.error("Error calling ML service simulate endpoint", e);
             throw new RuntimeException("Failed to run simulation: " + e.getMessage(), e);
@@ -214,6 +222,8 @@ public class MLClientService {
             JsonNode json = response.getBody();
             return mapToComparisonResponse(json);
             
+        } catch (ResourceAccessException e) {
+            throw new MlServiceUnavailableException("ML service is unavailable", e);
         } catch (Exception e) {
             log.error("Error calling ML service compare endpoint", e);
             throw new RuntimeException("Failed to get comparison from ML service: " + e.getMessage(), e);
@@ -281,6 +291,8 @@ public class MLClientService {
             
             return body;
             
+        } catch (ResourceAccessException e) {
+            throw new MlServiceUnavailableException("ML service is unavailable", e);
         } catch (Exception e) {
             log.error("❌ MLCLIENT: Error calling ML service telemetry endpoint", e);
             throw new RuntimeException("Failed to analyze telemetry: " + e.getMessage(), e);
@@ -307,6 +319,8 @@ public class MLClientService {
             }
             return false;
             
+        } catch (ResourceAccessException e) {
+            throw new MlServiceUnavailableException("ML service is unavailable", e);
         } catch (Exception e) {
             log.warn("ML service health check failed: {}", e.getMessage());
             return false;

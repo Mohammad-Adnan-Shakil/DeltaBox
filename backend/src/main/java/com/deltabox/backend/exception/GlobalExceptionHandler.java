@@ -91,6 +91,14 @@ public class GlobalExceptionHandler {
                 .body(Map.of("error", "invalid_refresh_token"));
     }
 
+    @ExceptionHandler(MlServiceUnavailableException.class)
+    public ResponseEntity<Map<String, String>> handleMlServiceUnavailable(MlServiceUnavailableException ex) {
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .body(Map.of(
+                        "error", "ml_service_unavailable",
+                        "message", "The prediction service is waking up. Please try again in about a minute."));
+    }
+
     @ExceptionHandler(AccessDeniedException.class)
     public ResponseEntity<ApiResponse<Object>> handleAccessDenied(AccessDeniedException ex) {
         return ResponseEntity.status(HttpStatus.FORBIDDEN)

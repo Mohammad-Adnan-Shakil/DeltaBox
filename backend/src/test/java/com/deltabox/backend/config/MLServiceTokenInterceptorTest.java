@@ -15,7 +15,7 @@ class MLServiceTokenInterceptorTest {
     @Test
     void mlServiceRequestsCarryInternalToken() {
         RestTemplate restTemplate = new AppConfig()
-                .restTemplate("http://ml-service.test", "test-token");
+                .restTemplate("http://ml-service.test", "test-token", 10000, 75000);
         MockRestServiceServer server = MockRestServiceServer.bindTo(restTemplate).build();
         server.expect(once(), requestTo("http://ml-service.test/predict"))
                 .andExpect(header("X-Internal-Token", "test-token"))
