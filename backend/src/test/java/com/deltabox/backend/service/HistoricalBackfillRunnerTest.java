@@ -5,6 +5,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.boot.ApplicationArguments;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -60,6 +61,30 @@ class HistoricalBackfillRunnerTest {
         runner(Duration.ZERO, exitCode::set).run(arguments);
 
         assertThat(exitCode).hasValue(2);
+    }
+
+    @Test
+    void createsRunnerWhenBackfillIsEnabled() {
+        new ApplicationContextRunner()
+                .withInitializer(context -> context.getBeanFactory().registerSingleton(
+                        "historicalDataIngestionService", mock(HistoricalDataIngestionService.class)))
+                .withBean(HistoricalBackfillRunner.class)
+                .withPropertyValues(
+                        "ingestion.backfill.enabled=true",
+                        "ingestion.backfill.from-year=2026",
+                        "ingestion.backfill.to-year=2026",
+                        "ingestion.backfill.exit-after=false")
+                .run(context -> {
+                    assertThat(context).hasSingleBean(HistoricalBackfillRunner.class);
+                    assertThat(context.getBeansOfType(HistoricalBackfillRunner.class)).hasSize(1);
+                });
+    }
+
+    @Test
+    void doesNotCreateRunnerWhenBackfillIsDisabled() {
+        new ApplicationContextRunner()
+                .withBean(HistoricalBackfillRunner.class)
+                .run(context -> assertThat(context).doesNotHaveBean(HistoricalBackfillRunner.class));
     }
 
     private HistoricalBackfillRunner runner(Duration timeout,
