@@ -716,7 +716,7 @@ public class HistoricalDataIngestionService {
 
             // Create or update qualifying result
             com.deltabox.backend.model.HistoricalQualifying qualifying =
-                    qualifyingRepository.findByIdAndDriverId(race.getId(), historicalDriver.getId())
+                    qualifyingRepository.findByRaceIdAndDriverId(race.getId(), historicalDriver.getId())
                     .orElse(new com.deltabox.backend.model.HistoricalQualifying());
 
             qualifying.setRaceId(race.getId());

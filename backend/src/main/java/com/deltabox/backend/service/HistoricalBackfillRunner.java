@@ -68,7 +68,7 @@ public class HistoricalBackfillRunner implements ApplicationRunner {
                 Duration.ofMinutes(timeoutMinutes),
                 DEFAULT_POLL_INTERVAL,
                 duration -> Thread.sleep(duration.toMillis()),
-                code -> SpringApplication.exit(applicationContext, () -> code));
+                code -> System.exit(SpringApplication.exit(applicationContext, () -> code)));
     }
 
     HistoricalBackfillRunner(
