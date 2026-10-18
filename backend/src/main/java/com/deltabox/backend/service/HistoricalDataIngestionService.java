@@ -6,7 +6,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.client.RestTemplate;
 
 import java.math.BigDecimal;
@@ -65,6 +67,9 @@ public class HistoricalDataIngestionService {
     @Autowired(required = false)
     private com.deltabox.backend.repository.HistoricalConstructorStandingsRepository constructorStandingsRepository;
 
+    @Autowired
+    private PlatformTransactionManager transactionManager;
+
     void setClock(Clock clock) {
         this.clock = clock;
     }
@@ -73,13 +78,11 @@ public class HistoricalDataIngestionService {
      * Ingests all F1 historical data from 1950 to current year (async)
      */
     @Async
-    @Transactional
     public void ingestAllHistoricalData(String jobId, Integer fromYear, Integer toYear) {
         ingestAllHistoricalData(jobId, fromYear, toYear, false);
     }
 
     @Async
-    @Transactional
     public void ingestAllHistoricalData(String jobId, Integer fromYear, Integer toYear, boolean force) {
         log.info("🚀 Starting full F1 historical data ingestion ({}-{})", fromYear, toYear);
         
@@ -109,7 +112,11 @@ public class HistoricalDataIngestionService {
                         continue;
                     }
                     
-                    ingestSeason(year);
+                    int seasonYear = year;
+                    TransactionTemplate transactionTemplate = new TransactionTemplate(transactionManager);
+                    transactionTemplate.setPropagationBehavior(
+                            TransactionTemplate.PROPAGATION_REQUIRES_NEW);
+                    transactionTemplate.executeWithoutResult(status -> ingestSeason(seasonYear));
                     Thread.sleep(RATE_LIMIT_DELAY_MS); // Rate limiting
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();

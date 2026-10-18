@@ -10,6 +10,9 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.TransactionStatus;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -49,8 +52,19 @@ public class HistoricalDataIngestionServiceTest {
     @Mock
     private HistoricalConstructorStandingsRepository constructorStandingsRepository;
 
+    @Mock
+    private PlatformTransactionManager transactionManager;
+
+    @Mock
+    private TransactionStatus transactionStatus;
+
     @InjectMocks
     private HistoricalDataIngestionService ingestionService;
+
+    private void configureTransactionManager() {
+        when(transactionManager.getTransaction(any(TransactionDefinition.class)))
+                .thenReturn(transactionStatus);
+    }
 
     @Test
     void getIngestionStatus_ShouldReturnStatus_WhenCalled() {
@@ -98,6 +112,7 @@ public class HistoricalDataIngestionServiceTest {
 
     @Test
     void existingPastSeasonIsSkippedUnlessForced() {
+        configureTransactionManager();
         when(seasonRepository.findByYear(2020)).thenReturn(Optional.of(new com.deltabox.backend.model.HistoricalSeason()));
         HistoricalDataIngestionService service = spy(ingestionService);
         doNothing().when(service).ingestSeason(2020);
@@ -111,6 +126,7 @@ public class HistoricalDataIngestionServiceTest {
 
     @Test
     void currentYearIsReingestedWhenForceIsFalse() {
+        configureTransactionManager();
         int currentYear = java.time.Year.now(Clock.systemUTC()).getValue();
         ingestionService.setClock(Clock.fixed(
                 Instant.parse(currentYear + "-06-01T00:00:00Z"), ZoneOffset.UTC));
@@ -124,6 +140,7 @@ public class HistoricalDataIngestionServiceTest {
 
     @Test
     void seasonErrorProducesCompletedWithErrors() {
+        configureTransactionManager();
         HistoricalDataIngestionService service = spy(ingestionService);
         doThrow(new RuntimeException("source unavailable")).when(service).ingestSeason(2024);
 
@@ -133,5 +150,26 @@ public class HistoricalDataIngestionServiceTest {
         assertThat(progress.get("status")).isEqualTo("COMPLETED_WITH_ERRORS");
         assertThat(progress.get("errors").toString()).contains("2024");
         assertThat(progress.get("errors").toString()).contains("source unavailable");
+    }
+
+    @Test
+    void eachSeasonUsesIndependentTransactionAndOnlyFailedSeasonRollsBack() {
+        configureTransactionManager();
+        HistoricalDataIngestionService service = spy(ingestionService);
+        doNothing().when(service).ingestSeason(2023);
+        doThrow(new RuntimeException("season two failed")).when(service).ingestSeason(2024);
+        doNothing().when(service).ingestSeason(2025);
+
+        service.ingestAllHistoricalData("three-seasons", 2023, 2025, true);
+
+        verify(transactionManager, times(3)).getTransaction(any(TransactionDefinition.class));
+        verify(transactionManager, times(2)).commit(transactionStatus);
+        verify(transactionManager, times(1)).rollback(transactionStatus);
+
+        Map<String, Object> progress = service.getIngestionProgress("three-seasons");
+        assertThat(progress.get("status")).isEqualTo("COMPLETED_WITH_ERRORS");
+        assertThat(progress.get("errors").toString()).contains("2024");
+        assertThat(progress.get("errors").toString()).doesNotContain("2023");
+        assertThat(progress.get("errors").toString()).doesNotContain("2025");
     }
 }
