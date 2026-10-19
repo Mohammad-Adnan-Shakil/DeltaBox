@@ -153,10 +153,44 @@ def _require_target_qualifying(db_connection, code):
 def test_parity_for_team_switchers(db_connection):
     dataset = build_training_dataset(db_connection, min_season=2025)
     _, race_date, _ = resolve_race(db_connection, 2025, 1)
+    checked = []
+    skipped = []
 
-    for code in ("HAM", "SAI"):
-        _require_target_qualifying(db_connection, code)
-        row = _training_row_for_race(db_connection, dataset, code, race_date)
+    for code in ("HAM", "SAI", "HUL", "OCO"):
+        cursor = db_connection.cursor()
+        try:
+            cursor.execute(
+                """
+                SELECT 1
+                FROM historical_driver hd
+                JOIN historical_qualifying hq ON hq.driver_id = hd.id
+                JOIN historical_race r ON r.id = hq.race_id
+                WHERE hd.code = %s
+                  AND r.season_year = 2025
+                  AND r.round = 1
+                LIMIT 1
+                """,
+                (code,),
+            )
+            has_qualifying = cursor.fetchone() is not None
+        finally:
+            cursor.close()
+
+        if not has_qualifying:
+            skipped.append((code, "no 2025 round 1 qualifying row"))
+            continue
+
+        driver_id = _driver_id(db_connection, code)
+        rows = dataset[
+            (dataset["driver_id"] == driver_id)
+            & (dataset["race_date"] == race_date)
+        ]
+        if rows.empty:
+            skipped.append((code, "no Finished training row for 2025 round 1"))
+            continue
+
+        checked.append(code)
+        row = rows.iloc[0]
         serving_features = build_features_for_race(
             db_connection, code, 2025, 1, row["grid_position"]
         )
@@ -166,6 +200,16 @@ def test_parity_for_team_switchers(db_connection):
                 f"team_circuit_avg_finish={serving_features['team_circuit_avg_finish']}"
             )
             assert serving_features[name] == pytest.approx(row[name]), message
+
+    print(f"Checked team-switchers: {', '.join(checked) or 'none'}")
+    print(
+        "Skipped team-switchers: "
+        + (", ".join(f"{code} ({reason})" for code, reason in skipped) or "none")
+    )
+    assert len(checked) >= 2, (
+        "Fewer than two team-switchers were checkable: "
+        + ", ".join(f"{code}: {reason}" for code, reason in skipped)
+    )
 
 
 def test_resolve_constructor_uses_target_qualifying_constructor(db_connection):
