@@ -1,0 +1,343 @@
+"""Train and evaluate the shared DeltaBox feature pipeline."""
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+from datetime import datetime, timezone
+from importlib import metadata
+from pathlib import Path
+
+import joblib
+import numpy as np
+import pandas as pd
+import psycopg2
+import xgboost as xgb
+from sklearn.ensemble import RandomForestRegressor
+from sklearn.metrics import mean_absolute_error, r2_score
+
+from deltabox_ml.features import FEATURE_NAMES, build_training_dataset
+
+
+ROOT = Path(__file__).resolve().parents[1]
+CACHE_DIR = ROOT / "training" / ".cache"
+MODEL_DIR = ROOT / "models"
+REQUIREMENTS = ROOT / "requirements.txt"
+VERSION_PACKAGES = {
+    "scikit-learn": "scikit-learn",
+    "xgboost": "xgboost",
+    "numpy": "numpy",
+    "pandas": "pandas",
+    "joblib": "joblib",
+}
+RF_PARAMS = {
+    "n_estimators": 200,
+    "max_depth": 15,
+    "min_samples_split": 5,
+    "min_samples_leaf": 2,
+    "random_state": 42,
+    "n_jobs": -1,
+}
+XGB_PARAMS = {
+    "n_estimators": 300,
+    "max_depth": 7,
+    "learning_rate": 0.05,
+    "subsample": 0.8,
+    "colsample_bytree": 0.8,
+    "random_state": 42,
+    "n_jobs": -1,
+    "verbosity": 0,
+}
+
+
+def _read_pinned_versions():
+    versions = {}
+    for line in REQUIREMENTS.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        name, separator, version = line.partition("==")
+        if separator and name in VERSION_PACKAGES:
+            versions[name] = version
+    return versions
+
+
+def verify_versions(allow_mismatch=False):
+    expected = _read_pinned_versions()
+    actual = {}
+    mismatches = []
+    for requirement_name, package_name in VERSION_PACKAGES.items():
+        expected_version = expected.get(requirement_name)
+        if expected_version is None:
+            continue
+        try:
+            installed = metadata.version(package_name)
+        except metadata.PackageNotFoundError:
+            installed = "not installed"
+        actual[requirement_name] = installed
+        if installed != expected_version:
+            mismatches.append(
+                f"{requirement_name}: required {expected_version}, installed {installed}"
+            )
+    if mismatches and not allow_mismatch:
+        raise RuntimeError(
+            "Installed ML library versions do not match requirements.txt:\n- "
+            + "\n- ".join(mismatches)
+            + "\nInstall the pinned versions or pass --allow-version-mismatch."
+        )
+    return expected, actual, mismatches
+
+
+def _connect():
+    password = os.getenv("DB_PASS")
+    if not password:
+        raise RuntimeError(
+            "DB_PASS is unset. Set DB_PASS in the terminal before running training."
+        )
+    return psycopg2.connect(
+        host=os.getenv("DB_HOST", "localhost"),
+        port=os.getenv("DB_PORT", "5432"),
+        database=os.getenv("DB_NAME", "deltabox"),
+        user=os.getenv("DB_USER", "postgres"),
+        password=password,
+    )
+
+
+def load_or_build_dataset(conn, rebuild=False):
+    parquet_path = CACHE_DIR / "dataset.parquet"
+    csv_path = CACHE_DIR / "dataset.csv"
+    if not rebuild:
+        if parquet_path.exists():
+            return pd.read_parquet(parquet_path), parquet_path
+        if csv_path.exists():
+            return pd.read_csv(csv_path, parse_dates=["race_date"]), csv_path
+
+    CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    dataset = build_training_dataset(conn, min_season=2010)
+    try:
+        dataset.to_parquet(parquet_path, index=False)
+        return dataset, parquet_path
+    except (ImportError, ModuleNotFoundError):
+        dataset.to_csv(csv_path, index=False)
+        return dataset, csv_path
+
+
+def _prepare(dataset, train_mask=None, test_mask=None):
+    if train_mask is None:
+        train_mask = pd.Series(True, index=dataset.index)
+    if test_mask is None:
+        test_mask = pd.Series(True, index=dataset.index)
+    train = dataset.loc[train_mask].copy()
+    test = dataset.loc[test_mask].copy()
+    X_train = train[FEATURE_NAMES].fillna(0)
+    y_train = train["target_finish_position"].fillna(
+        train["target_finish_position"].median()
+    )
+    X_test = test[FEATURE_NAMES].fillna(0)
+    y_test = test["target_finish_position"]
+    return train, test, X_train, y_train, X_test, y_test
+
+
+def spearman_per_race_mean(dataset, predictions):
+    """Return mean Spearman correlation of predicted and actual race order."""
+    values = dataset.copy()
+    values["_prediction"] = np.asarray(predictions)
+    correlations = []
+    for _, race in values.groupby(["season_year", "race_date"], sort=False):
+        if len(race) < 2:
+            continue
+        predicted_rank = race["_prediction"].rank(method="average")
+        actual_rank = race["target_finish_position"].rank(method="average")
+        if predicted_rank.nunique() < 2 or actual_rank.nunique() < 2:
+            continue
+        correlations.append(float(predicted_rank.corr(actual_rank)))
+    return float(np.mean(correlations)) if correlations else 0.0
+
+
+def podium_precision(dataset, predictions):
+    """Return mean per-race precision of the predicted top three."""
+    values = dataset.copy()
+    values["_prediction"] = np.asarray(predictions)
+    precisions = []
+    for _, race in values.groupby(["season_year", "race_date"], sort=False):
+        if len(race) < 3:
+            continue
+        predicted_top_three = race.nsmallest(3, "_prediction")
+        precisions.append(float((predicted_top_three["target_finish_position"] <= 3).mean()))
+    return float(np.mean(precisions)) if precisions else 0.0
+
+
+def _metrics(test, predictions):
+    return {
+        "mae": float(mean_absolute_error(test["target_finish_position"], predictions)),
+        "r2": float(r2_score(test["target_finish_position"], predictions)),
+        "spearman_per_race_mean": spearman_per_race_mean(test, predictions),
+        "podium_precision": podium_precision(test, predictions),
+    }
+
+
+def _train_and_measure(train, test, model_kind):
+    X_train = train[FEATURE_NAMES].fillna(0)
+    y_train = train["target_finish_position"].fillna(
+        train["target_finish_position"].median()
+    )
+    X_test = test[FEATURE_NAMES].fillna(0)
+    if model_kind == "rf":
+        model = RandomForestRegressor(**RF_PARAMS)
+    else:
+        model = xgb.XGBRegressor(**XGB_PARAMS)
+    model.fit(X_train, y_train)
+    return model, _metrics(test, model.predict(X_test))
+
+
+def _baseline_metrics(test, column, fallback_grid=False):
+    predictions = test[column].copy()
+    if fallback_grid:
+        predictions = predictions.where(predictions != 0, test["grid_position"])
+    return _metrics(test, predictions.to_numpy())
+
+
+def _split_results(dataset, train_max_season, test_season):
+    train = dataset[dataset["season_year"] <= train_max_season]
+    test = dataset[dataset["season_year"] == test_season]
+    results = {
+        "row_counts": {"train": len(train), "test": len(test)},
+        "random_forest": _train_and_measure(train, test, "rf")[1],
+        "xgboost": _train_and_measure(train, test, "xgb")[1],
+        "baseline_grid_position": _baseline_metrics(test, "grid_position"),
+        "baseline_recent_5_avg": _baseline_metrics(
+            test, "recent_5_avg", fallback_grid=True
+        ),
+    }
+    return results
+
+
+def _git_sha():
+    return subprocess.check_output(
+        ["git", "rev-parse", "HEAD"], cwd=ROOT.parent, text=True
+    ).strip()
+
+
+def _save_final_models(dataset, final_min_season):
+    train = dataset[dataset["season_year"] >= final_min_season]
+    existing = [
+        MODEL_DIR / "rf_v3.joblib",
+        MODEL_DIR / "xgb_v3.joblib",
+        MODEL_DIR / "feature_names_v3.json",
+    ]
+    present = [str(path) for path in existing if path.exists()]
+    if present:
+        raise RuntimeError(
+            "Refusing to overwrite existing model artifacts: " + ", ".join(present)
+        )
+    rf, _ = _train_and_measure(train, train, "rf")
+    xgb_model, _ = _train_and_measure(train, train, "xgb")
+    MODEL_DIR.mkdir(parents=True, exist_ok=True)
+    joblib.dump(rf, MODEL_DIR / "rf_v3.joblib")
+    joblib.dump(xgb_model, MODEL_DIR / "xgb_v3.joblib")
+    (MODEL_DIR / "feature_names_v3.json").write_text(
+        json.dumps(FEATURE_NAMES, indent=2) + "\n", encoding="utf-8"
+    )
+    return len(train)
+
+
+def _print_summary(evaluations):
+    print("\nEvaluation summary")
+    print("split/model                  rows      MAE       R2      Spearman   Podium")
+    for split_name, result in evaluations.items():
+        if split_name == "C":
+            for window, window_result in result.items():
+                for model_name in ("random_forest", "xgboost"):
+                    metrics = window_result[model_name]
+                    print(
+                        f"C/{window}/{model_name:12s} "
+                        f"{window_result['row_counts']['test']:4d} "
+                        f"{metrics['mae']:8.4f} {metrics['r2']:8.4f} "
+                        f"{metrics['spearman_per_race_mean']:10.4f} "
+                        f"{metrics['podium_precision']:8.4f}"
+                    )
+        else:
+            for model_name in (
+                "random_forest",
+                "xgboost",
+                "baseline_grid_position",
+                "baseline_recent_5_avg",
+            ):
+                metrics = result[model_name]
+                print(
+                    f"{split_name}/{model_name:24s} "
+                    f"{result['row_counts']['test']:4d} "
+                    f"{metrics['mae']:8.4f} {metrics['r2']:8.4f} "
+                    f"{metrics['spearman_per_race_mean']:10.4f} "
+                    f"{metrics['podium_precision']:8.4f}"
+                )
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--allow-version-mismatch", action="store_true")
+    parser.add_argument("--rebuild", action="store_true")
+    parser.add_argument("--final-min-season", type=int, default=2020)
+    args = parser.parse_args()
+
+    expected_versions, actual_versions, mismatches = verify_versions(
+        args.allow_version_mismatch
+    )
+    conn = _connect()
+    try:
+        dataset, cache_path = load_or_build_dataset(conn, args.rebuild)
+    finally:
+        conn.close()
+    if dataset.empty:
+        raise RuntimeError("Training dataset is empty.")
+
+    evaluations = {
+        "A": _split_results(dataset, 2024, 2025),
+        "B": _split_results(dataset, 2025, 2026),
+        "C": {},
+    }
+    for min_season in (2010, 2014, 2018, 2020, 2022):
+        train = dataset[
+            (dataset["season_year"] >= min_season)
+            & (dataset["season_year"] <= 2024)
+        ]
+        test = dataset[dataset["season_year"] == 2025]
+        evaluations["C"][str(min_season)] = {
+            "row_counts": {"train": len(train), "test": len(test)},
+            "random_forest": _train_and_measure(train, test, "rf")[1],
+            "xgboost": _train_and_measure(train, test, "xgb")[1],
+        }
+
+    final_rows = _save_final_models(dataset, args.final_min_season)
+    metrics = {
+        "evaluations": evaluations,
+        "dataset_rows": len(dataset),
+        "feature_names": FEATURE_NAMES,
+        "hyperparameters": {"random_forest": RF_PARAMS, "xgboost": XGB_PARAMS},
+        "library_versions": {
+            "required": expected_versions,
+            "installed": actual_versions,
+            "mismatches": mismatches,
+        },
+        "final_min_season": args.final_min_season,
+        "final_training_rows": final_rows,
+        "cache_path": str(cache_path.relative_to(ROOT)),
+        "git_commit_sha": _git_sha(),
+        "timestamp_utc": datetime.now(timezone.utc).isoformat(),
+    }
+    (MODEL_DIR / "metrics_v3.json").write_text(
+        json.dumps(metrics, indent=2, default=str) + "\n", encoding="utf-8"
+    )
+    _print_summary(evaluations)
+    print(f"\nDataset cache: {cache_path}")
+    print(f"Final training rows: {final_rows}")
+    print("Saved rf_v3.joblib, xgb_v3.joblib, feature_names_v3.json, metrics_v3.json")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception as exc:
+        print(f"Training failed: {exc}", file=sys.stderr)
+        raise SystemExit(1)

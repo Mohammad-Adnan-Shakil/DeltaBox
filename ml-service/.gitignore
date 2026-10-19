@@ -21,6 +21,7 @@ wheels/
 *.egg
 
 # Virtual environments
+.venv/
 venv/
 env/
 ENV/
@@ -41,6 +42,13 @@ models/*.pkl
 !models/xgboost_model_v2.pkl
 !models/feature_names_v2.pkl
 models/*.joblib
+!models/rf_v3.joblib
+!models/xgb_v3.joblib
+!models/feature_names_v3.json
+!models/metrics_v3.json
+
+# Reproducible training cache
+training/.cache/
 
 # Data files (large)
 data/*.csv

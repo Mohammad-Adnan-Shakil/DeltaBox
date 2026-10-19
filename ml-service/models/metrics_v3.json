@@ -1,0 +1,212 @@
+{
+  "evaluations": {
+    "A": {
+      "row_counts": {
+        "train": 3305,
+        "test": 330
+      },
+      "random_forest": {
+        "mae": 2.189352596383164,
+        "r2": 0.6228488510347894,
+        "spearman_per_race_mean": 0.7881811278676603,
+        "podium_precision": 0.7083333333333334
+      },
+      "xgboost": {
+        "mae": 2.2798903129317543,
+        "r2": 0.5955936031491865,
+        "spearman_per_race_mean": 0.7711141810116269,
+        "podium_precision": 0.736111111111111
+      },
+      "baseline_grid_position": {
+        "mae": 2.693939393939394,
+        "r2": 0.2882971127263406,
+        "spearman_per_race_mean": 0.7753562366855711,
+        "podium_precision": 0.7777777777777777
+      },
+      "baseline_recent_5_avg": {
+        "mae": 3.2601010101010104,
+        "r2": 0.2367084561538414,
+        "spearman_per_race_mean": 0.6165568825690982,
+        "podium_precision": 0.6527777777777777
+      }
+    },
+    "B": {
+      "row_counts": {
+        "train": 3635,
+        "test": 187
+      },
+      "random_forest": {
+        "mae": 2.045813244727164,
+        "r2": 0.6308857148865985,
+        "spearman_per_race_mean": 0.7531289098808676,
+        "podium_precision": 0.7254901960784313
+      },
+      "xgboost": {
+        "mae": 2.0991930725740238,
+        "r2": 0.6301439534497413,
+        "spearman_per_race_mean": 0.751945805059992,
+        "podium_precision": 0.7647058823529411
+      },
+      "baseline_grid_position": {
+        "mae": 2.807486631016043,
+        "r2": 0.12804269327341677,
+        "spearman_per_race_mean": 0.7446044333860761,
+        "podium_precision": 0.7647058823529411
+      },
+      "baseline_recent_5_avg": {
+        "mae": 3.6577540106951867,
+        "r2": 0.07240816573482556,
+        "spearman_per_race_mean": 0.44301071833007966,
+        "podium_precision": 0.45098039215686275
+      }
+    },
+    "C": {
+      "2010": {
+        "row_counts": {
+          "train": 3305,
+          "test": 330
+        },
+        "random_forest": {
+          "mae": 2.189352596383164,
+          "r2": 0.6228488510347894,
+          "spearman_per_race_mean": 0.7881811278676603,
+          "podium_precision": 0.7083333333333334
+        },
+        "xgboost": {
+          "mae": 2.2798903129317543,
+          "r2": 0.5955936031491865,
+          "spearman_per_race_mean": 0.7711141810116269,
+          "podium_precision": 0.736111111111111
+        }
+      },
+      "2014": {
+        "row_counts": {
+          "train": 2403,
+          "test": 330
+        },
+        "random_forest": {
+          "mae": 2.1803679054484366,
+          "r2": 0.6196822880621362,
+          "spearman_per_race_mean": 0.8047348313021687,
+          "podium_precision": 0.8194444444444443
+        },
+        "xgboost": {
+          "mae": 2.2514057806043914,
+          "r2": 0.6006994536813206,
+          "spearman_per_race_mean": 0.7862772912502015,
+          "podium_precision": 0.7638888888888888
+        }
+      },
+      "2018": {
+        "row_counts": {
+          "train": 1665,
+          "test": 330
+        },
+        "random_forest": {
+          "mae": 2.1244590559900964,
+          "r2": 0.6363696505601345,
+          "spearman_per_race_mean": 0.803516180886537,
+          "podium_precision": 0.8194444444444443
+        },
+        "xgboost": {
+          "mae": 2.2388677004611854,
+          "r2": 0.6014569681366324,
+          "spearman_per_race_mean": 0.7793364272466441,
+          "podium_precision": 0.7638888888888888
+        }
+      },
+      "2020": {
+        "row_counts": {
+          "train": 1278,
+          "test": 330
+        },
+        "random_forest": {
+          "mae": 2.1156962288989276,
+          "r2": 0.6482731827901642,
+          "spearman_per_race_mean": 0.7957640817644687,
+          "podium_precision": 0.8055555555555555
+        },
+        "xgboost": {
+          "mae": 2.2327207987958735,
+          "r2": 0.6144140496209878,
+          "spearman_per_race_mean": 0.7883805607876816,
+          "podium_precision": 0.7222222222222222
+        }
+      },
+      "2022": {
+        "row_counts": {
+          "train": 870,
+          "test": 330
+        },
+        "random_forest": {
+          "mae": 2.107948574884976,
+          "r2": 0.6547359923766121,
+          "spearman_per_race_mean": 0.792320698522324,
+          "podium_precision": 0.8194444444444443
+        },
+        "xgboost": {
+          "mae": 2.2344227668010825,
+          "r2": 0.6288391032802565,
+          "spearman_per_race_mean": 0.7872348712518992,
+          "podium_precision": 0.7083333333333334
+        }
+      }
+    }
+  },
+  "dataset_rows": 3822,
+  "feature_names": [
+    "career_avg_finish",
+    "career_wins",
+    "career_poles",
+    "recent_5_avg",
+    "recent_10_avg",
+    "circuit_avg_finish",
+    "circuit_appearances",
+    "season_avg_finish",
+    "grid_position",
+    "team_circuit_avg_finish",
+    "career_race_count"
+  ],
+  "hyperparameters": {
+    "random_forest": {
+      "n_estimators": 200,
+      "max_depth": 15,
+      "min_samples_split": 5,
+      "min_samples_leaf": 2,
+      "random_state": 42,
+      "n_jobs": -1
+    },
+    "xgboost": {
+      "n_estimators": 300,
+      "max_depth": 7,
+      "learning_rate": 0.05,
+      "subsample": 0.8,
+      "colsample_bytree": 0.8,
+      "random_state": 42,
+      "n_jobs": -1,
+      "verbosity": 0
+    }
+  },
+  "library_versions": {
+    "required": {
+      "pandas": "2.2.2",
+      "numpy": "1.26.4",
+      "scikit-learn": "1.4.2",
+      "xgboost": "2.0.3",
+      "joblib": "1.4.2"
+    },
+    "installed": {
+      "scikit-learn": "1.4.2",
+      "xgboost": "2.0.3",
+      "numpy": "1.26.4",
+      "pandas": "2.2.2",
+      "joblib": "1.4.2"
+    },
+    "mismatches": []
+  },
+  "final_min_season": 2020,
+  "final_training_rows": 1795,
+  "cache_path": "training\\.cache\\dataset.csv",
+  "git_commit_sha": "d3a08337e0430bc1030848863af327283442ee06",
+  "timestamp_utc": "2026-10-19T05:31:48.708418+00:00"
+}
