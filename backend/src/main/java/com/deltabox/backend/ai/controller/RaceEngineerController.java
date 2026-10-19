@@ -20,11 +20,11 @@ import java.util.Map;
 
 /**
  * REST controller for AI-powered race engineering advice.
- * Uses DeepSeek R1 for strategic decision making during F1 races.
+ * Uses Llama 3.1 8B via Groq for strategic decision making during F1 races.
  */
 @RestController
 @RequestMapping("/api/race-engineer")
-@Tag(name = "Race Engineer", description = "AI-powered pit wall strategy and tactical advice using DeepSeek R1")
+@Tag(name = "Race Engineer", description = "AI-powered pit wall strategy and tactical advice using Llama 3.1 8B via Groq")
 public class RaceEngineerController {
 
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(RaceEngineerController.class);
@@ -102,7 +102,7 @@ public class RaceEngineerController {
     @ApiResponse(responseCode = "200", description = "Engineering advice generated successfully",
             content = @Content(mediaType = "application/json",
                     schema = @Schema(example = "{\"response\":\"Box box, we'll switch to mediums at the next pit window.\"}")))
-    @ApiResponse(responseCode = "503", description = "Race Engineer unavailable - check DeepSeek API connection")
+    @ApiResponse(responseCode = "503", description = "Race Engineer unavailable - check Groq API connection")
     public ResponseEntity<Map<String, String>> getEngineerAdvice(
             @RequestBody RaceContextRequest raceContext) {
 

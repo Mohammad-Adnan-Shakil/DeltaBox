@@ -1,8 +1,9 @@
 import { useEffect, useRef } from "react";
 
 const MODEL_STATS = {
-  rSquared: 0.66,
-  mae: 2.19,
+  // Source: ml-service/models/metrics_v3.json, evaluation A random_forest.
+  rSquared: 0.65,
+  mae: 2.37,
   samples: 1951,
 };
 

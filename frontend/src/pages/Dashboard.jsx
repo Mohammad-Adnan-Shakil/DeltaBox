@@ -15,7 +15,7 @@ const HeroSection = () => (
       <h1 className="font-display font-bold text-2xl uppercase tracking-widest mt-2 sm:text-3xl md:text-4xl lg:text-5xl" style={{ textShadow: "0 2px 4px rgba(0,0,0,0.5)" }}>
         <span className="text-whitePrimary">2026 SEASON</span> <span className="text-accentRed">COMMAND CENTER</span>
       </h1>
-      <p className="mt-2 text-xs text-text-secondary sm:text-sm">Real-time standings, race progress, and race intelligence at a glance.</p>
+      <p className="mt-2 text-xs text-text-secondary sm:text-sm">Standings, synced daily, plus race progress and race intelligence at a glance.</p>
     </div>
 
     <div className="rounded-[var(--radius-md)] border border-[var(--color-border-default)] bg-[var(--color-bg-card)] px-4 py-3 text-right shadow-[var(--shadow-sm)]">

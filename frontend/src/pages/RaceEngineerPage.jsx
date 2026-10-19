@@ -13,7 +13,7 @@ const guideSteps = [
   },
   {
     title: "Set or review the race context",
-    description: "In Manual mode, adjust lap, position, tyre, fuel, and weather. In Live/Replay, context is pulled from the session data.",
+    description: "In Manual mode, adjust lap, position, tyre, user-set fuel, and weather. In Live/Replay, session context is pulled from session data; fuel remains user-set.",
   },
   {
     title: "Review scenario analysis",
@@ -320,7 +320,7 @@ const RaceEngineerPage = () => {
             <Radio className="w-6 h-6 sm:w-8 sm:h-8 text-accentRed" />
             <h1 className="font-display font-bold text-2xl uppercase tracking-widest text-whitePrimary sm:text-3xl md:text-4xl">Race Engineer</h1>
           </div>
-          <p className="text-xs text-text-secondary sm:text-sm">AI-powered pit wall strategy — powered by DeepSeek R1</p>
+          <p className="text-xs text-text-secondary sm:text-sm">AI-powered pit wall strategy — Llama 3.1 8B (via Groq)</p>
 
           {/* Mode Toggle */}
           <div className="flex items-center gap-2 mt-4">
@@ -534,7 +534,7 @@ const RaceEngineerPage = () => {
                 <div className="grid grid-cols-2 gap-3">
                   <div className="flex flex-col">
                     <label className="flex items-center gap-1 text-text-muted text-[11px] uppercase tracking-widest mb-1">
-                      Fuel (kg)
+                      Fuel (kg, user-set)
                       {isAutoMode && <span className="text-[9px] text-[var(--color-accent-gold)] font-normal normal-case tracking-normal">(est.)</span>}
                     </label>
                     <input type="number" name="fuelLoad" value={raceContext.fuelLoad} onChange={handleContextChange} step="0.1" className="surface-input font-mono" />

@@ -33,7 +33,7 @@ export const ModelOutputCard = ({ rfPrediction, xgbPrediction, blended, confiden
       {blended != null && (
         <div className="mt-4 rounded-[var(--radius-md)] bg-[var(--color-base-800)] p-4 text-center border border-[var(--color-glass-border)]">
           <p className="text-[10px] font-semibold uppercase tracking-[0.15em] text-[var(--color-text-secondary)]">
-            Blended Result
+            Random Forest + XGBoost
           </p>
           <p className="mt-1 font-mono text-3xl font-bold text-[var(--color-accent-500)]">
             P{Math.round(blended)}
@@ -51,7 +51,7 @@ export const ModelOutputCard = ({ rfPrediction, xgbPrediction, blended, confiden
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--color-data-warning)]" />
           <p className="text-xs text-[var(--color-data-warning)]">
             Models disagree (delta: {Math.abs(rfPrediction - xgbPrediction).toFixed(1)}
-            positions). Blended result may have reduced confidence.
+            positions). Model disagreement may reduce confidence.
           </p>
         </div>
       )}

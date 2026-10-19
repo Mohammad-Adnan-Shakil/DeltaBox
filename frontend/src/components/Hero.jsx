@@ -157,7 +157,7 @@ const Hero = () => {
               onClick={() => navigate("/dashboard")}
               className="inline-flex items-center gap-2 rounded-[var(--radius-md)] border border-[var(--color-glass-border)] bg-[var(--color-glass-bg)] px-6 py-3 text-sm font-medium text-[var(--color-text-primary)] transition-all hover:bg-[var(--color-glass-hover)] active:scale-[0.98]"
             >
-              Live Standings
+              Current Standings
             </button>
           </motion.div>
 
@@ -188,13 +188,16 @@ const Hero = () => {
                   <span className="mt-1 text-[10px] font-semibold uppercase tracking-[0.15em] text-[var(--color-text-tertiary)]">R² Score</span>
                 </div>
                 <div className="flex flex-col items-center py-4">
-                  <span className="font-mono text-2xl font-bold text-[var(--color-data-warning)]">&plusmn;{MODEL_STATS.mae.toFixed(2)}</span>
-                  <span className="mt-1 text-[10px] font-semibold uppercase tracking-[0.15em] text-[var(--color-text-tertiary)]">MAE</span>
+                  <span className="font-mono text-2xl font-bold text-[var(--color-data-warning)]">{MODEL_STATS.mae.toFixed(2)}</span>
+                  <span className="mt-1 text-[10px] font-semibold uppercase tracking-[0.15em] text-[var(--color-text-tertiary)]">MAE (positions)</span>
                 </div>
                 <div className="flex flex-col items-center py-4">
                   <span className="font-mono text-2xl font-bold text-[var(--color-data-success)]">{MODEL_STATS.samples.toLocaleString()}</span>
                   <span className="mt-1 text-[10px] font-semibold uppercase tracking-[0.15em] text-[var(--color-text-tertiary)]">Samples</span>
                 </div>
+              </div>
+              <div className="border-t border-[var(--color-glass-border)] px-4 py-1.5 text-center text-[10px] text-[var(--color-text-tertiary)]">
+                held-out 2025 season
               </div>
               <div className="flex items-center gap-1.5 border-t border-[var(--color-glass-border)] px-4 py-2">
                 <span className="font-mono text-[11px] text-[var(--color-text-tertiary)]">
