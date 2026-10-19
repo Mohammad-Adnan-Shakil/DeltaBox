@@ -57,6 +57,65 @@ class CountingConnection:
         return getattr(self._connection, name)
 
 
+class TimedConnection:
+    def __init__(self, connection, stages, recording):
+        self._connection = connection
+        self._stages = stages
+        self._recording = recording
+
+    def rollback(self):
+        started = time.perf_counter_ns()
+        try:
+            return self._connection.rollback()
+        finally:
+            if self._recording[0]:
+                self._stages["rollback"].append(time.perf_counter_ns() - started)
+
+    def __getattr__(self, name):
+        return getattr(self._connection, name)
+
+
+class TimedPool:
+    def __init__(self, connection_pool, stages, recording):
+        self._pool = connection_pool
+        self._stages = stages
+        self._recording = recording
+
+    def getconn(self):
+        started = time.perf_counter_ns()
+        connection = self._pool.getconn()
+        if self._recording[0]:
+            self._stages["getconn"].append(time.perf_counter_ns() - started)
+        return TimedConnection(connection, self._stages, self._recording)
+
+    def putconn(self, connection, close=False):
+        started = time.perf_counter_ns()
+        try:
+            return self._pool.putconn(connection._connection, close=close)
+        finally:
+            if self._recording[0]:
+                self._stages["putconn"].append(time.perf_counter_ns() - started)
+
+
+class TimedModel:
+    def __init__(self, model, stage_name, stages, recording):
+        self._model = model
+        self._stage_name = stage_name
+        self._stages = stages
+        self._recording = recording
+
+    def predict(self, values):
+        started = time.perf_counter_ns()
+        try:
+            return self._model.predict(values)
+        finally:
+            if self._recording[0]:
+                self._stages[self._stage_name].append(time.perf_counter_ns() - started)
+
+    def __getattr__(self, name):
+        return getattr(self._model, name)
+
+
 def percentile(values, quantile):
     return float(pd.Series(values).quantile(quantile, interpolation="linear"))
 
@@ -127,21 +186,22 @@ def main():
         ham_features = load_features(connection)
         ham_frame = frame_for(ham_features)
 
-        rf = joblib.load(MODELS_DIR / "rf_v3.joblib")
-        xgb = joblib.load(MODELS_DIR / "xgb_v3.joblib")
-        rf_as_is = measure(lambda: rf.predict(ham_frame), 500)
-        xgb_as_is = measure(lambda: xgb.predict(ham_frame), 500)
-        both_as_is = measure(
-            lambda: (rf.predict(ham_frame), xgb.predict(ham_frame)), 500
+        as_saved_rf = joblib.load(MODELS_DIR / "rf_v3.joblib")
+        as_saved_xgb = joblib.load(MODELS_DIR / "xgb_v3.joblib")
+        rf_as_is = measure(lambda: as_saved_rf.predict(ham_frame), 500)
+        xgb_as_is = measure(lambda: as_saved_xgb.predict(ham_frame), 500)
+        original_rf_jobs = getattr(as_saved_rf, "n_jobs", None)
+        as_saved_rf.n_jobs = 1
+        rf_single_thread = measure(lambda: as_saved_rf.predict(ham_frame), 500)
+        as_saved_rf.n_jobs = original_rf_jobs
+        rf_and_xgb_as_saved = measure(
+            lambda: (as_saved_rf.predict(ham_frame), as_saved_xgb.predict(ham_frame)),
+            500,
         )
-        original_rf_jobs = getattr(rf, "n_jobs", None)
-        rf.n_jobs = 1
-        rf_single_thread = measure(lambda: rf.predict(ham_frame), 500)
-        rf.n_jobs = original_rf_jobs
-        original_xgb_jobs = getattr(xgb, "n_jobs", None)
-        xgb.n_jobs = 1
-        xgb_single_thread = measure(lambda: xgb.predict(ham_frame), 500)
-        xgb.n_jobs = original_xgb_jobs
+        original_xgb_jobs = getattr(as_saved_xgb, "n_jobs", None)
+        as_saved_xgb.n_jobs = 1
+        xgb_single_thread = measure(lambda: as_saved_xgb.predict(ham_frame), 500)
+        as_saved_xgb.n_jobs = original_xgb_jobs
 
         feature_index = [0]
 
@@ -163,6 +223,74 @@ def main():
         app.v3_pool = None
         app.v3_database_url = DB_URL
         client = app.app.test_client()
+        deployed_rf = app.models["rf_v3"]
+        deployed_xgb = app.models["xgb_v3"]
+        deployed_rf_jobs = getattr(deployed_rf, "n_jobs", None)
+        deployed_xgb_jobs = getattr(deployed_xgb, "n_jobs", None)
+        deployed_rf_inference = measure(lambda: deployed_rf.predict(ham_frame), 500)
+        deployed_xgb_inference = measure(lambda: deployed_xgb.predict(ham_frame), 500)
+        deployed_both_inference = measure(
+            lambda: (deployed_rf.predict(ham_frame), deployed_xgb.predict(ham_frame)),
+            500,
+        )
+
+        stages = {
+            "getconn": [],
+            "rollback": [],
+            "putconn": [],
+            "feature_computation": [],
+            "dataframe_construction": [],
+            "rf_predict": [],
+            "xgb_predict": [],
+            "prediction_total": [],
+            "json_serialization": [],
+        }
+        recording = [False]
+        real_pool = app._get_v3_pool()
+        app.v3_pool = TimedPool(real_pool, stages, recording)
+        original_feature_builder = app.build_features_for_race
+        original_prediction = app._run_v3_prediction
+        original_dataframe = app.pd.DataFrame
+        original_json_response = app.app.json.response
+        def timed_feature_builder(*args, **kwargs):
+            started = time.perf_counter_ns()
+            try:
+                return original_feature_builder(*args, **kwargs)
+            finally:
+                if recording[0]:
+                    stages["feature_computation"].append(time.perf_counter_ns() - started)
+
+        def timed_prediction(features):
+            started = time.perf_counter_ns()
+            try:
+                return original_prediction(features)
+            finally:
+                if recording[0]:
+                    stages["prediction_total"].append(time.perf_counter_ns() - started)
+
+        class TimedDataFrame(original_dataframe):
+            def __init__(self, *args, **kwargs):
+                started = time.perf_counter_ns()
+                super().__init__(*args, **kwargs)
+                if recording[0]:
+                    stages["dataframe_construction"].append(
+                        time.perf_counter_ns() - started
+                    )
+
+        def timed_json_response(*args, **kwargs):
+            started = time.perf_counter_ns()
+            try:
+                return original_json_response(*args, **kwargs)
+            finally:
+                if recording[0]:
+                    stages["json_serialization"].append(time.perf_counter_ns() - started)
+
+        app.build_features_for_race = timed_feature_builder
+        app._run_v3_prediction = timed_prediction
+        app.pd.DataFrame = TimedDataFrame
+        app.app.json.response = timed_json_response
+        app.models["rf_v3"] = TimedModel(deployed_rf, "rf_predict", stages, recording)
+        app.models["xgb_v3"] = TimedModel(deployed_xgb, "xgb_predict", stages, recording)
         request_index = [0]
 
         def endpoint_work():
@@ -180,7 +308,45 @@ def main():
             if response.status_code != 200:
                 raise RuntimeError(f"Unexpected /v3/predict status: {response.status_code}")
 
-        end_to_end_latency = measure(endpoint_work, 100)
+        for _ in range(20):
+            endpoint_work()
+        recording[0] = True
+        end_to_end_samples = []
+        for _ in range(100):
+            started = time.perf_counter_ns()
+            endpoint_work()
+            end_to_end_samples.append(time.perf_counter_ns() - started)
+        recording[0] = False
+        end_to_end_latency = summarize(end_to_end_samples)
+        stage_breakdown = {
+            name: summarize(values)
+            for name, values in stages.items()
+        }
+        model_predict_total = [
+            rf_time + xgb_time
+            for rf_time, xgb_time in zip(stages["rf_predict"], stages["xgb_predict"])
+        ]
+        stage_breakdown["model_predictions"] = summarize(model_predict_total)
+        stage_breakdown["heuristic_post_processing"] = summarize([
+            total - frame - model
+            for total, frame, model in zip(
+                stages["prediction_total"],
+                stages["dataframe_construction"],
+                model_predict_total,
+            )
+        ])
+        stage_breakdown["flask_test_client_overhead"] = summarize([
+            total - getconn - rollback - putconn - feature - prediction - json_time
+            for total, getconn, rollback, putconn, feature, prediction, json_time in zip(
+                end_to_end_samples,
+                stages["getconn"],
+                stages["rollback"],
+                stages["putconn"],
+                stages["feature_computation"],
+                stages["prediction_total"],
+                stages["json_serialization"],
+            )
+        ])
     finally:
         connection.close()
 
@@ -208,10 +374,18 @@ def main():
             "rf_n_jobs_1": rf_single_thread,
             "xgb": xgb_as_is,
             "xgb_n_jobs_1": xgb_single_thread,
-            "rf_and_xgb": both_as_is,
+            "rf_and_xgb_as_saved": rf_and_xgb_as_saved,
+            "deployed_rf": deployed_rf_inference,
+            "deployed_xgb": deployed_xgb_inference,
+            "deployed_rf_and_xgb": deployed_both_inference,
         },
         "feature_computation": feature_latency,
         "end_to_end_flask": end_to_end_latency,
+        "deployed_model_n_jobs": {
+            "rf_v3": deployed_rf_jobs,
+            "xgb_v3": deployed_xgb_jobs,
+        },
+        "end_to_end_stage_breakdown": stage_breakdown,
     }
     output = MODELS_DIR / "latency_v3.json"
     output.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
@@ -224,7 +398,7 @@ def main():
         ("RF n_jobs=1", rf_single_thread),
         ("XGB", xgb_as_is),
         ("XGB n_jobs=1", xgb_single_thread),
-        ("RF + XGB", both_as_is),
+        ("RF + XGB (deployed)", deployed_both_inference),
         ("Feature computation", feature_latency),
         ("Flask /v3/predict", end_to_end_latency),
     ):
