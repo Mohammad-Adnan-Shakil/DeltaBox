@@ -2,20 +2,20 @@
   "evaluations": {
     "A": {
       "row_counts": {
-        "train": 3305,
+        "train": 1278,
         "test": 330
       },
       "random_forest": {
-        "mae": 2.189352596383164,
-        "r2": 0.6228488510347894,
-        "spearman_per_race_mean": 0.7881811278676603,
-        "podium_precision": 0.7083333333333334
+        "mae": 2.1156962288989276,
+        "r2": 0.6482731827901643,
+        "spearman_per_race_mean": 0.7957640817644687,
+        "podium_precision": 0.8055555555555555
       },
       "xgboost": {
-        "mae": 2.2798903129317543,
-        "r2": 0.5955936031491865,
-        "spearman_per_race_mean": 0.7711141810116269,
-        "podium_precision": 0.736111111111111
+        "mae": 2.2327207987958735,
+        "r2": 0.6144140496209878,
+        "spearman_per_race_mean": 0.7883805607876816,
+        "podium_precision": 0.7222222222222222
       },
       "baseline_grid_position": {
         "mae": 2.693939393939394,
@@ -32,19 +32,19 @@
     },
     "B": {
       "row_counts": {
-        "train": 3635,
+        "train": 1608,
         "test": 187
       },
       "random_forest": {
-        "mae": 2.045813244727164,
-        "r2": 0.6308857148865985,
-        "spearman_per_race_mean": 0.7531289098808676,
+        "mae": 2.097041131032851,
+        "r2": 0.6277821999075951,
+        "spearman_per_race_mean": 0.7545126775731401,
         "podium_precision": 0.7254901960784313
       },
       "xgboost": {
-        "mae": 2.0991930725740238,
-        "r2": 0.6301439534497413,
-        "spearman_per_race_mean": 0.751945805059992,
+        "mae": 2.162117566654389,
+        "r2": 0.6046267682959648,
+        "spearman_per_race_mean": 0.7313040780624099,
         "podium_precision": 0.7647058823529411
       },
       "baseline_grid_position": {
@@ -67,7 +67,7 @@
           "test": 330
         },
         "random_forest": {
-          "mae": 2.189352596383164,
+          "mae": 2.1893525963831646,
           "r2": 0.6228488510347894,
           "spearman_per_race_mean": 0.7881811278676603,
           "podium_precision": 0.7083333333333334
@@ -103,8 +103,8 @@
           "test": 330
         },
         "random_forest": {
-          "mae": 2.1244590559900964,
-          "r2": 0.6363696505601345,
+          "mae": 2.124459055990096,
+          "r2": 0.6363696505601346,
           "spearman_per_race_mean": 0.803516180886537,
           "podium_precision": 0.8194444444444443
         },
@@ -121,7 +121,7 @@
           "test": 330
         },
         "random_forest": {
-          "mae": 2.1156962288989276,
+          "mae": 2.115696228898928,
           "r2": 0.6482731827901642,
           "spearman_per_race_mean": 0.7957640817644687,
           "podium_precision": 0.8055555555555555
@@ -205,8 +205,105 @@
     "mismatches": []
   },
   "final_min_season": 2020,
-  "final_training_rows": 1795,
+  "final_model": {
+    "row_count": 1795,
+    "min_season_year": 2020,
+    "max_season_year": 2026,
+    "min_race_date": "2020-07-05 00:00:00",
+    "max_race_date": "2026-10-11 00:00:00"
+  },
+  "status_breakdown": {
+    "status_counts": {
+      "+1 Lap": 294,
+      "+2 Laps": 41,
+      "+3 Laps": 6,
+      "+5 Laps": 1,
+      "+6 Laps": 1,
+      "Accident": 23,
+      "Brakes": 7,
+      "Collision": 42,
+      "Collision damage": 22,
+      "Cooling system": 1,
+      "Damage": 1,
+      "Debris": 1,
+      "Did not start": 16,
+      "Differential": 1,
+      "Disqualified": 11,
+      "Driveshaft": 1,
+      "Electrical": 1,
+      "Electronics": 3,
+      "Engine": 13,
+      "Exhaust": 1,
+      "Finished": 1795,
+      "Front wing": 1,
+      "Fuel leak": 1,
+      "Fuel pressure": 3,
+      "Fuel pump": 1,
+      "Gearbox": 12,
+      "Hydraulics": 5,
+      "Illness": 2,
+      "Lapped": 406,
+      "Mechanical": 2,
+      "Oil leak": 2,
+      "Overheating": 2,
+      "Power loss": 2,
+      "Power Unit": 13,
+      "Puncture": 3,
+      "Radiator": 1,
+      "Rear wing": 1,
+      "Retired": 228,
+      "Spun off": 2,
+      "Suspension": 4,
+      "Transmission": 1,
+      "Turbo": 2,
+      "Undertray": 3,
+      "Vibrations": 1,
+      "Water leak": 2,
+      "Water pressure": 3,
+      "Water pump": 1,
+      "Wheel": 1,
+      "Wheel nut": 1,
+      "Withdrew": 4
+    },
+    "finished_filter_by_season": {
+      "2020": {
+        "total_rows": 340,
+        "finished_kept": 191,
+        "finished_dropped": 149
+      },
+      "2021": {
+        "total_rows": 440,
+        "finished_kept": 217,
+        "finished_dropped": 223
+      },
+      "2022": {
+        "total_rows": 440,
+        "finished_kept": 279,
+        "finished_dropped": 161
+      },
+      "2023": {
+        "total_rows": 440,
+        "finished_kept": 304,
+        "finished_dropped": 136
+      },
+      "2024": {
+        "total_rows": 479,
+        "finished_kept": 287,
+        "finished_dropped": 192
+      },
+      "2025": {
+        "total_rows": 479,
+        "finished_kept": 330,
+        "finished_dropped": 149
+      },
+      "2026": {
+        "total_rows": 374,
+        "finished_kept": 187,
+        "finished_dropped": 187
+      }
+    }
+  },
   "cache_path": "training\\.cache\\dataset.csv",
-  "git_commit_sha": "d3a08337e0430bc1030848863af327283442ee06",
-  "timestamp_utc": "2026-10-19T05:31:48.708418+00:00"
+  "git_commit_sha": "4dcef99f527756178dbde63ca3d8546f49d66cae",
+  "timestamp_utc": "2026-10-19T05:35:45.037426+00:00"
 }

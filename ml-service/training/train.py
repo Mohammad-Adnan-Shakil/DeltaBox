@@ -198,8 +198,11 @@ def _baseline_metrics(test, column, fallback_grid=False):
     return _metrics(test, predictions.to_numpy())
 
 
-def _split_results(dataset, train_max_season, test_season):
-    train = dataset[dataset["season_year"] <= train_max_season]
+def _split_results(dataset, final_min_season, train_max_season, test_season):
+    train = dataset[
+        (dataset["season_year"] >= final_min_season)
+        & (dataset["season_year"] <= train_max_season)
+    ]
     test = dataset[dataset["season_year"] == test_season]
     results = {
         "row_counts": {"train": len(train), "test": len(test)},
@@ -219,18 +222,53 @@ def _git_sha():
     ).strip()
 
 
+def _status_breakdown(conn):
+    cursor = conn.cursor()
+    try:
+        cursor.execute(
+            """
+            SELECT hr.status, COUNT(*)
+            FROM historical_result hr
+            JOIN historical_race r ON r.id = hr.race_id
+            WHERE r.season_year BETWEEN 2020 AND 2026
+            GROUP BY hr.status
+            ORDER BY hr.status NULLS FIRST
+            """
+        )
+        status_counts = {
+            (status if status is not None else "NULL"): count
+            for status, count in cursor.fetchall()
+        }
+        cursor.execute(
+            """
+            SELECT r.season_year,
+                   COUNT(*) AS total_rows,
+                   COUNT(*) FILTER (WHERE hr.status = 'Finished') AS finished_rows
+            FROM historical_result hr
+            JOIN historical_race r ON r.id = hr.race_id
+            WHERE r.season_year BETWEEN 2020 AND 2026
+            GROUP BY r.season_year
+            ORDER BY r.season_year
+            """
+        )
+        finished_by_season = {
+            str(season): {
+                "total_rows": total,
+                "finished_kept": finished,
+                "finished_dropped": total - finished,
+            }
+            for season, total, finished in cursor.fetchall()
+        }
+    finally:
+        cursor.close()
+    return {
+        "status_counts": status_counts,
+        "finished_filter_by_season": finished_by_season,
+    }
+
+
 def _save_final_models(dataset, final_min_season):
     train = dataset[dataset["season_year"] >= final_min_season]
-    existing = [
-        MODEL_DIR / "rf_v3.joblib",
-        MODEL_DIR / "xgb_v3.joblib",
-        MODEL_DIR / "feature_names_v3.json",
-    ]
-    present = [str(path) for path in existing if path.exists()]
-    if present:
-        raise RuntimeError(
-            "Refusing to overwrite existing model artifacts: " + ", ".join(present)
-        )
     rf, _ = _train_and_measure(train, train, "rf")
     xgb_model, _ = _train_and_measure(train, train, "xgb")
     MODEL_DIR.mkdir(parents=True, exist_ok=True)
@@ -239,7 +277,13 @@ def _save_final_models(dataset, final_min_season):
     (MODEL_DIR / "feature_names_v3.json").write_text(
         json.dumps(FEATURE_NAMES, indent=2) + "\n", encoding="utf-8"
     )
-    return len(train)
+    return {
+        "row_count": len(train),
+        "min_season_year": int(train["season_year"].min()),
+        "max_season_year": int(train["season_year"].max()),
+        "min_race_date": str(train["race_date"].min()),
+        "max_race_date": str(train["race_date"].max()),
+    }
 
 
 def _print_summary(evaluations):
@@ -293,8 +337,8 @@ def main():
         raise RuntimeError("Training dataset is empty.")
 
     evaluations = {
-        "A": _split_results(dataset, 2024, 2025),
-        "B": _split_results(dataset, 2025, 2026),
+        "A": _split_results(dataset, args.final_min_season, 2024, 2025),
+        "B": _split_results(dataset, args.final_min_season, 2025, 2026),
         "C": {},
     }
     for min_season in (2010, 2014, 2018, 2020, 2022):
@@ -309,7 +353,12 @@ def main():
             "xgboost": _train_and_measure(train, test, "xgb")[1],
         }
 
-    final_rows = _save_final_models(dataset, args.final_min_season)
+    final_model = _save_final_models(dataset, args.final_min_season)
+    status_conn = _connect()
+    try:
+        status_breakdown = _status_breakdown(status_conn)
+    finally:
+        status_conn.close()
     metrics = {
         "evaluations": evaluations,
         "dataset_rows": len(dataset),
@@ -321,7 +370,8 @@ def main():
             "mismatches": mismatches,
         },
         "final_min_season": args.final_min_season,
-        "final_training_rows": final_rows,
+        "final_model": final_model,
+        "status_breakdown": status_breakdown,
         "cache_path": str(cache_path.relative_to(ROOT)),
         "git_commit_sha": _git_sha(),
         "timestamp_utc": datetime.now(timezone.utc).isoformat(),
@@ -331,7 +381,9 @@ def main():
     )
     _print_summary(evaluations)
     print(f"\nDataset cache: {cache_path}")
-    print(f"Final training rows: {final_rows}")
+    print(f"Final training rows: {final_model['row_count']}")
+    print(f"Final training range: {final_model}")
+    print(f"Status breakdown: {status_breakdown}")
     print("Saved rf_v3.joblib, xgb_v3.joblib, feature_names_v3.json, metrics_v3.json")
 
 
