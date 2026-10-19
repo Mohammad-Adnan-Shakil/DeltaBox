@@ -2,158 +2,158 @@
   "evaluations": {
     "A": {
       "row_counts": {
-        "train": 1278,
-        "test": 330
+        "train": 1829,
+        "test": 419
       },
       "random_forest": {
-        "mae": 2.1156962288989276,
-        "r2": 0.6482731827901643,
-        "spearman_per_race_mean": 0.7957640817644687,
-        "podium_precision": 0.8055555555555555
+        "mae": 2.3674150531757676,
+        "r2": 0.6524239186468554,
+        "spearman_per_race_mean": 0.7921714991664682,
+        "podium_precision": 0.7222222222222222
       },
       "xgboost": {
-        "mae": 2.2327207987958735,
-        "r2": 0.6144140496209878,
-        "spearman_per_race_mean": 0.7883805607876816,
+        "mae": 2.503490050254403,
+        "r2": 0.6205171844713329,
+        "spearman_per_race_mean": 0.7792472673954872,
         "podium_precision": 0.7222222222222222
       },
       "baseline_grid_position": {
-        "mae": 2.693939393939394,
-        "r2": 0.2882971127263406,
-        "spearman_per_race_mean": 0.7753562366855711,
+        "mae": 2.801909307875895,
+        "r2": 0.401714743310019,
+        "spearman_per_race_mean": 0.7547195902652559,
         "podium_precision": 0.7777777777777777
       },
       "baseline_recent_5_avg": {
-        "mae": 3.2601010101010104,
-        "r2": 0.2367084561538414,
-        "spearman_per_race_mean": 0.6165568825690982,
+        "mae": 3.2498408910103422,
+        "r2": 0.37900535733705276,
+        "spearman_per_race_mean": 0.6476528628576181,
         "podium_precision": 0.6527777777777777
       }
     },
     "B": {
       "row_counts": {
-        "train": 1608,
-        "test": 187
+        "train": 2248,
+        "test": 296
       },
       "random_forest": {
-        "mae": 2.097041131032851,
-        "r2": 0.6277821999075951,
-        "spearman_per_race_mean": 0.7545126775731401,
+        "mae": 2.2286071592505814,
+        "r2": 0.6963338381482498,
+        "spearman_per_race_mean": 0.8484030144565566,
         "podium_precision": 0.7254901960784313
       },
       "xgboost": {
-        "mae": 2.162117566654389,
-        "r2": 0.6046267682959648,
-        "spearman_per_race_mean": 0.7313040780624099,
-        "podium_precision": 0.7647058823529411
+        "mae": 2.3632065110109948,
+        "r2": 0.6586353167693251,
+        "spearman_per_race_mean": 0.8081787513767117,
+        "podium_precision": 0.7450980392156863
       },
       "baseline_grid_position": {
-        "mae": 2.807486631016043,
-        "r2": 0.12804269327341677,
-        "spearman_per_race_mean": 0.7446044333860761,
-        "podium_precision": 0.7647058823529411
+        "mae": 2.7533783783783785,
+        "r2": 0.40776653912153726,
+        "spearman_per_race_mean": 0.8145547692761314,
+        "podium_precision": 0.7450980392156863
       },
       "baseline_recent_5_avg": {
-        "mae": 3.6577540106951867,
-        "r2": 0.07240816573482556,
-        "spearman_per_race_mean": 0.44301071833007966,
+        "mae": 3.2259009009009008,
+        "r2": 0.4048904132722726,
+        "spearman_per_race_mean": 0.7319400838478479,
         "podium_precision": 0.45098039215686275
       }
     },
     "C": {
       "2010": {
         "row_counts": {
-          "train": 3305,
-          "test": 330
+          "train": 5280,
+          "test": 419
         },
         "random_forest": {
-          "mae": 2.1893525963831646,
-          "r2": 0.6228488510347894,
-          "spearman_per_race_mean": 0.7881811278676603,
+          "mae": 2.3678918852488224,
+          "r2": 0.6496140540364841,
+          "spearman_per_race_mean": 0.7907280574172989,
           "podium_precision": 0.7083333333333334
         },
         "xgboost": {
-          "mae": 2.2798903129317543,
-          "r2": 0.5955936031491865,
-          "spearman_per_race_mean": 0.7711141810116269,
-          "podium_precision": 0.736111111111111
+          "mae": 2.422106571868951,
+          "r2": 0.6287555260317893,
+          "spearman_per_race_mean": 0.7866302374526059,
+          "podium_precision": 0.6944444444444443
         }
       },
       "2014": {
         "row_counts": {
-          "train": 2403,
-          "test": 330
+          "train": 3825,
+          "test": 419
         },
         "random_forest": {
-          "mae": 2.1803679054484366,
-          "r2": 0.6196822880621362,
-          "spearman_per_race_mean": 0.8047348313021687,
-          "podium_precision": 0.8194444444444443
+          "mae": 2.3610590626877355,
+          "r2": 0.6499779689871881,
+          "spearman_per_race_mean": 0.7925531329265848,
+          "podium_precision": 0.6805555555555555
         },
         "xgboost": {
-          "mae": 2.2514057806043914,
-          "r2": 0.6006994536813206,
-          "spearman_per_race_mean": 0.7862772912502015,
-          "podium_precision": 0.7638888888888888
+          "mae": 2.444477885036878,
+          "r2": 0.6188917601602106,
+          "spearman_per_race_mean": 0.7786517221598491,
+          "podium_precision": 0.6944444444444443
         }
       },
       "2018": {
         "row_counts": {
-          "train": 1665,
-          "test": 330
+          "train": 2524,
+          "test": 419
         },
         "random_forest": {
-          "mae": 2.124459055990096,
-          "r2": 0.6363696505601346,
-          "spearman_per_race_mean": 0.803516180886537,
-          "podium_precision": 0.8194444444444443
+          "mae": 2.348190000072,
+          "r2": 0.6547352335181496,
+          "spearman_per_race_mean": 0.7983055418523685,
+          "podium_precision": 0.736111111111111
         },
         "xgboost": {
-          "mae": 2.2388677004611854,
-          "r2": 0.6014569681366324,
-          "spearman_per_race_mean": 0.7793364272466441,
+          "mae": 2.413060720894388,
+          "r2": 0.6348834944003088,
+          "spearman_per_race_mean": 0.7863083306872006,
           "podium_precision": 0.7638888888888888
         }
       },
       "2020": {
         "row_counts": {
-          "train": 1278,
-          "test": 330
+          "train": 1829,
+          "test": 419
         },
         "random_forest": {
-          "mae": 2.115696228898928,
-          "r2": 0.6482731827901642,
-          "spearman_per_race_mean": 0.7957640817644687,
-          "podium_precision": 0.8055555555555555
+          "mae": 2.367415053175768,
+          "r2": 0.6524239186468553,
+          "spearman_per_race_mean": 0.7921714991664682,
+          "podium_precision": 0.7222222222222222
         },
         "xgboost": {
-          "mae": 2.2327207987958735,
-          "r2": 0.6144140496209878,
-          "spearman_per_race_mean": 0.7883805607876816,
+          "mae": 2.503490050254403,
+          "r2": 0.6205171844713329,
+          "spearman_per_race_mean": 0.7792472673954872,
           "podium_precision": 0.7222222222222222
         }
       },
       "2022": {
         "row_counts": {
-          "train": 870,
-          "test": 330
+          "train": 1165,
+          "test": 419
         },
         "random_forest": {
-          "mae": 2.107948574884976,
-          "r2": 0.6547359923766121,
-          "spearman_per_race_mean": 0.792320698522324,
-          "podium_precision": 0.8194444444444443
+          "mae": 2.3742005693120904,
+          "r2": 0.6499419514755227,
+          "spearman_per_race_mean": 0.7892291413866491,
+          "podium_precision": 0.7083333333333334
         },
         "xgboost": {
-          "mae": 2.2344227668010825,
-          "r2": 0.6288391032802565,
-          "spearman_per_race_mean": 0.7872348712518992,
-          "podium_precision": 0.7083333333333334
+          "mae": 2.5050924307975677,
+          "r2": 0.6121503090857079,
+          "spearman_per_race_mean": 0.7547749464158134,
+          "podium_precision": 0.6666666666666666
         }
       }
     }
   },
-  "dataset_rows": 3822,
+  "dataset_rows": 5995,
   "feature_names": [
     "career_avg_finish",
     "career_wins",
@@ -206,11 +206,11 @@
   },
   "final_min_season": 2020,
   "final_model": {
-    "row_count": 1795,
+    "row_count": 2544,
     "min_season_year": 2020,
     "max_season_year": 2026,
-    "min_race_date": "2020-07-05 00:00:00",
-    "max_race_date": "2026-10-11 00:00:00"
+    "min_race_date": "2020-07-05",
+    "max_race_date": "2026-10-11"
   },
   "status_breakdown": {
     "status_counts": {
@@ -304,6 +304,6 @@
     }
   },
   "cache_path": "training\\.cache\\dataset.csv",
-  "git_commit_sha": "4dcef99f527756178dbde63ca3d8546f49d66cae",
-  "timestamp_utc": "2026-10-19T05:35:45.037426+00:00"
+  "git_commit_sha": "3b50e88b90919596dad425218b3522f7dfddfc7c",
+  "timestamp_utc": "2026-10-19T05:40:39.808474+00:00"
 }

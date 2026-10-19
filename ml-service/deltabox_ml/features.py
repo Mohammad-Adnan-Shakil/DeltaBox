@@ -2,10 +2,18 @@
 
 Missing statistics use 0 as a sentinel. This is outside the valid finish/grid
 position range of 1-20, so callers can distinguish missing values from a
-real finishing position.
+real finishing position. The model predicts finishing position for classified
+finishers; retirements, DNS and DSQ are excluded because their position
+reflects when the car stopped, not its pace.
 """
 
 import pandas as pd
+
+
+CLASSIFIED_FINISHER_STATUSES = (
+    "(hr.status = 'Finished' OR hr.status = 'Lapped' "
+    "OR hr.status ~ '^\\+[0-9]+ Laps?$')"
+)
 
 
 FEATURE_NAMES = [
@@ -242,9 +250,9 @@ def build_training_dataset(conn, min_season=None):
             FROM historical_result hr
             JOIN historical_race r ON hr.race_id = r.id
             WHERE hr.finish_position IS NOT NULL
-              AND hr.status = 'Finished'
+              AND {classified_finisher_statuses}
               AND r.race_date < NOW()
-        """
+        """.format(classified_finisher_statuses=CLASSIFIED_FINISHER_STATUSES)
         params = []
         if min_season is not None:
             query += " AND r.season_year >= %s"
