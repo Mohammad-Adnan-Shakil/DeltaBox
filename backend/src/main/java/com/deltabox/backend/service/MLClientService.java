@@ -3,6 +3,8 @@ package com.deltabox.backend.service;
 import com.deltabox.backend.dto.DriverIntelligenceResponse;
 import com.deltabox.backend.dto.DriverComparisonResponse;
 import com.deltabox.backend.exception.MlServiceUnavailableException;
+import com.deltabox.backend.exception.MlServiceErrorException;
+import com.deltabox.backend.exception.PredictionInputNotFoundException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
@@ -12,6 +14,7 @@ import org.springframework.http.*;
 import org.springframework.stereotype.Service;
 import org.springframework.web.util.UriComponentsBuilder;
 import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.HttpStatusCodeException;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestTemplate;
 
@@ -106,7 +109,7 @@ public class MLClientService {
             if (body == null) {
                 throw new RuntimeException("ML service returned empty response");
             }
-            
+
             return mapToIntelligenceResponse(body);
             
         } catch (HttpClientErrorException e) {
@@ -117,6 +120,58 @@ public class MLClientService {
             log.error("Error calling ML service predict endpoint", e);
             throw new RuntimeException("Failed to get ML prediction: " + e.getMessage(), e);
         }
+    }
+
+    public Map<String, Object> predictV3(String driverCode, int season, int round, int gridPosition) {
+        String url = mlServiceUrl + "/v3/predict";
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("driver_code", driverCode);
+        payload.put("season", season);
+        payload.put("round", round);
+        payload.put("grid_position", gridPosition);
+
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        HttpEntity<Map<String, Object>> request = new HttpEntity<>(payload, headers);
+
+        try {
+            ResponseEntity<Map> response = restTemplate.exchange(
+                    url, HttpMethod.POST, request, Map.class);
+            if (!response.getStatusCode().is2xxSuccessful() || response.getBody() == null) {
+                throw new MlServiceErrorException("ML service returned an empty or invalid response");
+            }
+            return response.getBody();
+        } catch (HttpStatusCodeException ex) {
+            if (ex.getStatusCode().value() == 404) {
+                Map<String, Object> errorBody = parseErrorBody(ex);
+                String error = String.valueOf(errorBody.getOrDefault("error", "ml_service_error"));
+                if ("driver_not_found".equals(error) || "race_not_found".equals(error)) {
+                    String message = String.valueOf(errorBody.getOrDefault("message", error));
+                    throw new PredictionInputNotFoundException(error, message);
+                }
+            }
+            if (ex.getStatusCode().value() == 503) {
+                throw new MlServiceUnavailableException("ML service is unavailable", ex);
+            }
+            throw new MlServiceErrorException(
+                    "ML service returned error: " + ex.getStatusCode(), ex);
+        } catch (ResourceAccessException ex) {
+            throw new MlServiceUnavailableException("ML service is unavailable", ex);
+        }
+    }
+
+    private Map<String, Object> parseErrorBody(HttpStatusCodeException exception) {
+        try {
+            return objectMapper.readValue(exception.getResponseBodyAsString(), Map.class);
+        } catch (Exception parseException) {
+            log.warn("Could not parse ML service error response", parseException);
+            return Map.of();
+        }
+    }
+
+    public DriverIntelligenceResponse mapToIntelligenceResponse(Map<String, Object> response) {
+        JsonNode json = objectMapper.valueToTree(response);
+        return mapToIntelligenceResponse(json);
     }
 
     /**

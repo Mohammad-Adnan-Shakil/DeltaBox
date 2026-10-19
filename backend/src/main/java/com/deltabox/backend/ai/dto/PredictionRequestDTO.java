@@ -12,7 +12,7 @@ public class PredictionRequestDTO {
 
     @NotNull
     @Min(1)
-    @Max(20)
+    @Max(22)
     private Integer gridPosition;
 
     public Long getDriverId() {

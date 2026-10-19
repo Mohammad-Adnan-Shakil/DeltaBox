@@ -13,12 +13,15 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import jakarta.validation.Validation;
+import jakarta.validation.Validator;
 
 import java.util.List;
 import java.util.Map;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -102,12 +105,12 @@ public class PredictionControllerTest {
 
     @Test
     void predict_InvalidInput_GridPositionOutOfRange_ReturnsBadRequest() throws Exception {
-        // Arrange - gridPosition exceeds max (20)
+        // Arrange - gridPosition exceeds max (22)
         String invalidRequest = """
                 {
                     "driverId": 1,
                     "raceId": 1,
-                    "gridPosition": 25
+                    "gridPosition": 23
                 }
                 """;
 
@@ -116,6 +119,23 @@ public class PredictionControllerTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(invalidRequest))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void gridPosition22IsAcceptedAnd23IsRejected() {
+        Validator validator = Validation.buildDefaultValidatorFactory().getValidator();
+
+        PredictionRequestDTO valid = new PredictionRequestDTO();
+        valid.setDriverId(1L);
+        valid.setRaceId(1L);
+        valid.setGridPosition(22);
+        assertEquals(0, validator.validate(valid).size());
+
+        PredictionRequestDTO invalid = new PredictionRequestDTO();
+        invalid.setDriverId(1L);
+        invalid.setRaceId(1L);
+        invalid.setGridPosition(23);
+        assertEquals(1, validator.validate(invalid).size());
     }
 
     @Test

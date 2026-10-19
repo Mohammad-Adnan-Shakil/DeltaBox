@@ -99,6 +99,24 @@ public class GlobalExceptionHandler {
                         "message", "The prediction service is waking up. Please try again in about a minute."));
     }
 
+    @ExceptionHandler(PredictionInputNotFoundException.class)
+    public ResponseEntity<Map<String, String>> handlePredictionInputNotFound(PredictionInputNotFoundException ex) {
+        return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                .body(Map.of("error", ex.getErrorCode(), "message", ex.getMessage()));
+    }
+
+    @ExceptionHandler(PredictionInputInvalidException.class)
+    public ResponseEntity<Map<String, String>> handlePredictionInputInvalid(PredictionInputInvalidException ex) {
+        return ResponseEntity.status(HttpStatus.UNPROCESSABLE_ENTITY)
+                .body(Map.of("error", "prediction_input_invalid", "message", ex.getMessage()));
+    }
+
+    @ExceptionHandler(MlServiceErrorException.class)
+    public ResponseEntity<Map<String, String>> handleMlServiceError(MlServiceErrorException ex) {
+        return ResponseEntity.status(HttpStatus.BAD_GATEWAY)
+                .body(Map.of("error", "ml_service_error", "message", ex.getMessage()));
+    }
+
     @ExceptionHandler(AccessDeniedException.class)
     public ResponseEntity<ApiResponse<Object>> handleAccessDenied(AccessDeniedException ex) {
         return ResponseEntity.status(HttpStatus.FORBIDDEN)
