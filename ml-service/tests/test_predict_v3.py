@@ -1,5 +1,6 @@
 import importlib
 import os
+import warnings
 
 import pytest
 
@@ -62,6 +63,91 @@ def test_health_reports_v3_and_database_flags(monkeypatch):
     assert response.json["database_configured"] is False
 
 
+class _FakeConnection:
+    def __init__(self, events):
+        self.events = events
+
+    def rollback(self):
+        self.events.append("rollback")
+
+
+class _FakePool:
+    def __init__(self):
+        self.events = []
+        self.getconn_calls = 0
+        self.putconn_calls = 0
+        self.connection = _FakeConnection(self.events)
+
+    def getconn(self):
+        self.getconn_calls += 1
+        return self.connection
+
+    def putconn(self, connection, close=False):
+        self.putconn_calls += 1
+        self.events.append(("putconn", close))
+
+
+def test_v3_db_work_releases_connection_on_lookup_error(monkeypatch):
+    module = _load_app(monkeypatch)
+    pool = _FakePool()
+    monkeypatch.setattr(module, "v3_pool", pool)
+
+    def fail_lookup(*_args):
+        raise module.DriverNotFound("missing driver")
+
+    client = module.app.test_client()
+    for _ in range(10):
+        monkeypatch.setattr(module, "build_features_for_race", fail_lookup)
+        response = client.post(
+            "/v3/predict",
+            json={
+                "driver_code": "ZZZ",
+                "season": 2025,
+                "round": 5,
+                "grid_position": 3,
+            },
+        )
+        assert response.status_code == 404
+
+    assert pool.putconn_calls == pool.getconn_calls == 10
+    assert pool.events.count("rollback") == 10
+    assert all(
+        event == ("putconn", False)
+        for event in pool.events
+        if isinstance(event, tuple)
+    )
+
+
+def test_v3_db_work_rolls_back_before_releasing(monkeypatch):
+    module = _load_app(monkeypatch)
+    pool = _FakePool()
+    monkeypatch.setattr(module, "v3_pool", pool)
+
+    assert module._run_v3_db_work(lambda _connection: "ok") == "ok"
+    assert pool.events == ["rollback", ("putconn", False)]
+
+
+def test_v3_prediction_unexpected_error_returns_500(monkeypatch):
+    module = _load_app(monkeypatch)
+    monkeypatch.setattr(module, "_run_v3_db_work", lambda _work: {})
+
+    def fail_prediction(_features):
+        raise KeyError("unexpected")
+
+    monkeypatch.setattr(module, "_run_v3_prediction", fail_prediction)
+    response = module.app.test_client().post(
+        "/v3/predict",
+        json={
+            "driver_code": "HAM",
+            "season": 2025,
+            "round": 5,
+            "grid_position": 3,
+        },
+    )
+    assert response.status_code == 500
+    assert response.json == {"error": "prediction_failed"}
+
+
 @pytest.fixture
 def database_app(monkeypatch):
     password = os.getenv("DB_PASS")
@@ -74,15 +160,22 @@ def test_v3_prediction_returns_shared_features(database_app):
     import psycopg2
 
     client = database_app.app.test_client()
-    response = client.post(
-        "/v3/predict",
-        json={
-            "driver_code": "HAM",
-            "season": 2025,
-            "round": 5,
-            "grid_position": 3,
-        },
-    )
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        response = client.post(
+            "/v3/predict",
+            json={
+                "driver_code": "HAM",
+                "season": 2025,
+                "round": 5,
+                "grid_position": 3,
+            },
+        )
+    feature_name_warnings = [
+        warning for warning in caught
+        if "does not have valid feature names" in str(warning.message)
+    ]
+    assert not feature_name_warnings
     assert response.status_code == 200
     body = response.json
     assert isinstance(body["rf_prediction"], (int, float))

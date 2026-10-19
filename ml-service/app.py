@@ -10,6 +10,7 @@ import json
 import math
 import hmac
 import logging
+import pandas as pd
 from typing import Dict, Any, List, Optional
 from flask import Flask, request, jsonify
 from flask_cors import CORS
@@ -173,18 +174,33 @@ def _get_v3_pool():
 
 def _run_v3_db_work(work):
     for attempt in range(2):
+        connection_pool = None
         connection = None
         try:
             connection_pool = _get_v3_pool()
             connection = connection_pool.getconn()
             result = work(connection)
-            connection_pool.putconn(connection)
-            return result
         except (psycopg2.OperationalError, psycopg2.InterfaceError):
-            if connection is not None:
+            if connection is not None and connection_pool is not None:
                 connection_pool.putconn(connection, close=True)
             if attempt == 1:
                 raise
+            continue
+        except Exception:
+            if connection is not None and connection_pool is not None:
+                try:
+                    connection.rollback()
+                except Exception:
+                    logger.exception("Failed to roll back v3 database connection")
+                finally:
+                    connection_pool.putconn(connection)
+            raise
+        else:
+            try:
+                connection.rollback()
+            finally:
+                connection_pool.putconn(connection)
+            return result
 
 
 def _v3_feature_explanation(name, value):
@@ -206,7 +222,10 @@ def _v3_feature_explanation(name, value):
 
 
 def _run_v3_prediction(features):
-    feature_values = [[features[name] for name in FEATURE_NAMES]]
+    feature_values = pd.DataFrame(
+        [[features[name] for name in FEATURE_NAMES]],
+        columns=FEATURE_NAMES,
+    )
     rf_prediction = float(models["rf_v3"].predict(feature_values)[0])
     xgb_prediction = float(models["xgb_v3"].predict(feature_values)[0])
     rf_prediction = max(1.0, min(22.0, rf_prediction))
@@ -875,9 +894,9 @@ def predict_v3():
         return jsonify({"error": "driver_not_found", "message": str(exc)}), 404
     except (psycopg2.OperationalError, psycopg2.InterfaceError):
         return jsonify({"error": "database_unavailable"}), 503
-    except Exception as exc:
-        logger.error("V3 prediction failed: %s", exc)
-        return jsonify({"error": "database_unavailable"}), 503
+    except Exception:
+        logger.exception("V3 prediction failed")
+        return jsonify({"error": "prediction_failed"}), 500
 
 
 @app.route('/compare', methods=['POST'])
