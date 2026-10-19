@@ -1,0 +1,101 @@
+{
+  "environment": {
+    "cpu_model": "AMD64 Family 25 Model 124 Stepping 0, AuthenticAMD",
+    "python_version": "3.12.10 (tags/v3.12.10:0cc8128, Apr  8 2025, 12:21:36) [MSC v.1943 64 bit (AMD64)]",
+    "os": "Windows-11-10.0.26200-SP0",
+    "library_versions": {
+      "numpy": "1.26.4",
+      "pandas": "2.2.2",
+      "scikit-learn": "1.4.2",
+      "xgboost": "2.0.3",
+      "joblib": "1.4.2",
+      "psycopg2-binary": "2.9.9"
+    },
+    "db_host_type": "local Postgres",
+    "timestamp_utc": "2026-10-19T06:20:25.238266+00:00"
+  },
+  "combinations": [
+    [
+      "ALB",
+      2025,
+      1,
+      6
+    ],
+    [
+      "ALO",
+      2025,
+      1,
+      12
+    ],
+    [
+      "ANT",
+      2025,
+      1,
+      16
+    ],
+    [
+      "BEA",
+      2025,
+      1,
+      20
+    ],
+    [
+      "BOR",
+      2025,
+      1,
+      15
+    ]
+  ],
+  "sql_queries_per_build_features_for_race": 9,
+  "model_inference": {
+    "rf_as_saved": {
+      "p50_ms": 32.2161,
+      "p95_ms": 34.879865,
+      "p99_ms": 45.94834799999999,
+      "mean_ms": 32.6072922,
+      "iterations": 500
+    },
+    "rf_n_jobs_1": {
+      "p50_ms": 6.8675999999999995,
+      "p95_ms": 9.408349999999999,
+      "p99_ms": 11.542465,
+      "mean_ms": 7.1670834,
+      "iterations": 500
+    },
+    "xgb": {
+      "p50_ms": 1.91155,
+      "p95_ms": 2.89541,
+      "p99_ms": 3.173553,
+      "mean_ms": 2.04908,
+      "iterations": 500
+    },
+    "xgb_n_jobs_1": {
+      "p50_ms": 2.0681000000000003,
+      "p95_ms": 3.0563599999999997,
+      "p99_ms": 3.737359999999997,
+      "mean_ms": 2.1708438,
+      "iterations": 500
+    },
+    "rf_and_xgb": {
+      "p50_ms": 34.0758,
+      "p95_ms": 46.796235,
+      "p99_ms": 49.032318000000004,
+      "mean_ms": 36.112624600000004,
+      "iterations": 500
+    }
+  },
+  "feature_computation": {
+    "p50_ms": 6.165649999999999,
+    "p95_ms": 7.844924999999999,
+    "p99_ms": 8.922312000000002,
+    "mean_ms": 6.216387,
+    "iterations": 100
+  },
+  "end_to_end_flask": {
+    "p50_ms": 36.85345,
+    "p95_ms": 62.475294999999996,
+    "p99_ms": 91.1067960000001,
+    "mean_ms": 39.817411,
+    "iterations": 100
+  }
+}

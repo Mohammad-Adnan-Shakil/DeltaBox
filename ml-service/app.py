@@ -148,6 +148,7 @@ def load_v3_models():
             return False
         models["rf_v3"] = joblib.load(os.path.join(MODELS_DIR, "rf_v3.joblib"))
         models["xgb_v3"] = joblib.load(os.path.join(MODELS_DIR, "xgb_v3.joblib"))
+        models["rf_v3"].n_jobs = 1
         models["feature_names_v3"] = feature_names
         v3_models_loaded = True
         logger.info("V3 models loaded successfully")
