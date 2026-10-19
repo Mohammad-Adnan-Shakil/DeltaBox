@@ -16,6 +16,7 @@ import psycopg2
 import xgboost as xgb
 from sklearn.ensemble import RandomForestRegressor
 from sklearn.metrics import mean_absolute_error, r2_score
+from scipy.stats import spearmanr
 
 from deltabox_ml.features import FEATURE_NAMES, build_training_dataset
 
@@ -177,6 +178,44 @@ def _metrics(test, predictions):
     }
 
 
+def _served_blend(rf_predictions, xgb_predictions):
+    """Match Spring's served position: clamp each model, then average."""
+    rf_clamped = np.clip(np.asarray(rf_predictions, dtype=float), 1, 22)
+    xgb_clamped = np.clip(np.asarray(xgb_predictions, dtype=float), 1, 22)
+    return (rf_clamped + xgb_clamped) / 2.0
+
+
+def _confidence_check(test, rf_predictions, xgb_predictions):
+    disagreement = np.abs(
+        np.asarray(rf_predictions, dtype=float)
+        - np.asarray(xgb_predictions, dtype=float)
+    )
+    blend_predictions = _served_blend(rf_predictions, xgb_predictions)
+    error = np.abs(blend_predictions - test["target_finish_position"].to_numpy())
+    correlation, p_value = spearmanr(disagreement, error)
+    buckets = {}
+    for label, mask in (
+        ("HIGH", disagreement <= 1),
+        ("MEDIUM", (disagreement > 1) & (disagreement <= 3)),
+        ("LOW", (disagreement > 3) & (disagreement <= 5)),
+        ("VERY LOW", disagreement > 5),
+    ):
+        bucket_errors = error[mask]
+        buckets[label] = {
+            "row_count": int(mask.sum()),
+            "mae": (
+                float(bucket_errors.mean()) if len(bucket_errors) else None
+            ),
+        }
+    return {
+        "spearman_disagreement_error": {
+            "correlation": float(correlation),
+            "p_value": float(p_value),
+        },
+        "buckets": buckets,
+    }
+
+
 def _train_and_measure(train, test, model_kind):
     X_train = train[FEATURE_NAMES].fillna(0)
     y_train = train["target_finish_position"].fillna(
@@ -204,13 +243,23 @@ def _split_results(dataset, final_min_season, train_max_season, test_season):
         & (dataset["season_year"] <= train_max_season)
     ]
     test = dataset[dataset["season_year"] == test_season]
+    rf_model, rf_metrics = _train_and_measure(train, test, "rf")
+    xgb_model, xgb_metrics = _train_and_measure(train, test, "xgb")
+    rf_predictions = rf_model.predict(test[FEATURE_NAMES].fillna(0))
+    xgb_predictions = xgb_model.predict(test[FEATURE_NAMES].fillna(0))
     results = {
         "row_counts": {"train": len(train), "test": len(test)},
-        "random_forest": _train_and_measure(train, test, "rf")[1],
-        "xgboost": _train_and_measure(train, test, "xgb")[1],
+        "random_forest": rf_metrics,
+        "xgboost": xgb_metrics,
+        "blend_mean": _metrics(
+            test, _served_blend(rf_predictions, xgb_predictions)
+        ),
         "baseline_grid_position": _baseline_metrics(test, "grid_position"),
         "baseline_recent_5_avg": _baseline_metrics(
             test, "recent_5_avg", fallback_grid=True
+        ),
+        "confidence_check": _confidence_check(
+            test, rf_predictions, xgb_predictions
         ),
     }
     return results
@@ -305,6 +354,7 @@ def _print_summary(evaluations):
             for model_name in (
                 "random_forest",
                 "xgboost",
+                "blend_mean",
                 "baseline_grid_position",
                 "baseline_recent_5_avg",
             ):
