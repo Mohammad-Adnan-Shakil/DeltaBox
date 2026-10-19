@@ -14,6 +14,14 @@ from typing import Dict, Any, List, Optional
 from flask import Flask, request, jsonify
 from flask_cors import CORS
 from urllib.parse import unquote
+import psycopg2
+from psycopg2 import pool as psycopg2_pool
+from deltabox_ml.features import (
+    FEATURE_NAMES,
+    DriverNotFound,
+    RaceNotFound,
+    build_features_for_race,
+)
 
 # Configure logging
 logging.basicConfig(
@@ -71,6 +79,9 @@ def require_internal_token():
 models = {}
 models_loaded = False
 training_in_progress = False
+v3_models_loaded = False
+v3_pool = None
+v3_database_url = os.getenv("DATABASE_URL")
 
 
 def check_models_exist():
@@ -120,6 +131,166 @@ if not check_models_exist():
     models_loaded = False
 else:
     models_loaded = load_models()
+
+
+def load_v3_models():
+    """Load v3 models only when their feature contract exactly matches."""
+    global v3_models_loaded
+    try:
+        import joblib
+
+        with open(os.path.join(MODELS_DIR, "feature_names_v3.json"), encoding="utf-8") as file:
+            feature_names = json.load(file)
+        if feature_names != FEATURE_NAMES:
+            logger.error("V3 feature names do not match the shared feature contract")
+            v3_models_loaded = False
+            return False
+        models["rf_v3"] = joblib.load(os.path.join(MODELS_DIR, "rf_v3.joblib"))
+        models["xgb_v3"] = joblib.load(os.path.join(MODELS_DIR, "xgb_v3.joblib"))
+        models["feature_names_v3"] = feature_names
+        v3_models_loaded = True
+        logger.info("V3 models loaded successfully")
+        return True
+    except Exception as exc:
+        logger.error("Error loading v3 models: %s", exc)
+        v3_models_loaded = False
+        return False
+
+
+load_v3_models()
+
+
+def _get_v3_pool():
+    global v3_pool
+    if v3_pool is None:
+        if not v3_database_url:
+            raise psycopg2.OperationalError("DATABASE_URL is not configured")
+        v3_pool = psycopg2_pool.SimpleConnectionPool(
+            1, 4, dsn=v3_database_url
+        )
+    return v3_pool
+
+
+def _run_v3_db_work(work):
+    for attempt in range(2):
+        connection = None
+        try:
+            connection_pool = _get_v3_pool()
+            connection = connection_pool.getconn()
+            result = work(connection)
+            connection_pool.putconn(connection)
+            return result
+        except (psycopg2.OperationalError, psycopg2.InterfaceError):
+            if connection is not None:
+                connection_pool.putconn(connection, close=True)
+            if attempt == 1:
+                raise
+
+
+def _v3_feature_explanation(name, value):
+    if not value:
+        return f"{name}: Insufficient data"
+    if name == "grid_position":
+        return f"Grid position: Starting from P{int(value)}"
+    if name.endswith("_avg_finish"):
+        return f"{name}: Average finish P{float(value):.1f}"
+    if name == "career_race_count":
+        return f"Career races before target: {int(value)}"
+    if name.endswith("_wins"):
+        return f"{name}: {int(value)}"
+    if name == "career_poles":
+        return f"Career poles: {int(value)}"
+    if name == "circuit_appearances":
+        return f"Circuit appearances: {int(value)}"
+    return f"{name}: {value}"
+
+
+def _run_v3_prediction(features):
+    feature_values = [[features[name] for name in FEATURE_NAMES]]
+    rf_prediction = float(models["rf_v3"].predict(feature_values)[0])
+    xgb_prediction = float(models["xgb_v3"].predict(feature_values)[0])
+    rf_prediction = max(1.0, min(22.0, rf_prediction))
+    xgb_prediction = max(1.0, min(22.0, xgb_prediction))
+
+    importances = getattr(models["xgb_v3"], "feature_importances_", [])
+    ranked = sorted(
+        zip(FEATURE_NAMES, importances),
+        key=lambda item: item[1],
+        reverse=True,
+    )
+    top_features = [
+        {
+            "feature": name,
+            "importance": round(float(importance), 4),
+            "explanation": _v3_feature_explanation(name, features[name]),
+        }
+        for name, importance in ranked[:3]
+    ]
+
+    career_avg = float(features["career_avg_finish"])
+    season_avg = float(features["season_avg_finish"])
+    recent_avg = float(features["recent_5_avg"])
+    trend = calculate_trend(recent_avg, season_avg)
+    consistency = 70
+    disagreement = abs(rf_prediction - xgb_prediction)
+    if disagreement <= 1:
+        confidence, confidence_label = 0.85, "HIGH"
+    elif disagreement <= 3:
+        confidence, confidence_label = 0.65, "MEDIUM"
+    elif disagreement <= 5:
+        confidence, confidence_label = 0.40, "LOW"
+    else:
+        confidence, confidence_label = 0.20, "VERY LOW"
+    avg_finish = compute_weighted_finish(
+        career_avg, season_avg, recent_avg, trend, consistency
+    )
+    impact = simulate_impact(rf_prediction, avg_finish)
+    predicted_range = calculate_prediction_range(
+        avg_finish, confidence * 100, trend, impact
+    )
+    insights = get_final_insights(
+        get_dynamic_weights(trend, consistency),
+        trend,
+        career_avg,
+        season_avg,
+        recent_avg,
+    )
+    return {
+        "rf_prediction": rf_prediction,
+        "xgb_prediction": xgb_prediction,
+        "insufficient_data": all(
+            float(features[name]) == 0
+            for name in FEATURE_NAMES
+            if name != "grid_position"
+        ),
+        "confidence": confidence,
+        "confidence_label": confidence_label,
+        "simulation_impact": impact,
+        "final_insight": insights[0] if insights else "",
+        "top_features": top_features,
+        "predicted_range": predicted_range,
+        "probability_distribution": calculate_probability_distribution(
+            avg_finish, confidence * 100
+        ),
+        "trend": trend,
+        "uncertainty_factors": calculate_uncertainty_factors(
+            confidence * 100, trend, 3.0, impact
+        ),
+        "performance_breakdown": {
+            "career": career_avg,
+            "season": season_avg,
+            "recent": recent_avg,
+            "weighted": avg_finish,
+        },
+        "applied_weights": get_dynamic_weights(trend, consistency),
+        "insights": insights,
+        "divergence": get_divergence(career_avg, recent_avg),
+        "confidence_reason": generate_confidence_reason(
+            career_avg, season_avg, recent_avg, confidence * 100
+        ),
+        "features": features,
+        "model_version": "v3",
+    }
 
 
 def simulate_impact(predicted: float, avg_last5: float) -> str:
@@ -625,6 +796,8 @@ def health_check():
     return jsonify({
         "status": status,
         "models_loaded": models_loaded,
+        "models_v3_loaded": v3_models_loaded,
+        "database_configured": bool(v3_database_url),
         "training_in_progress": training_in_progress,
         "service": "deltabox-ml-service",
         "version": "1.0.0"
@@ -654,6 +827,57 @@ def predict():
     except Exception as e:
         logger.error(f"Prediction endpoint error: {str(e)}")
         return jsonify({"error": f"Prediction failed: {str(e)}"}), 500
+
+
+@app.route('/v3/predict', methods=['POST'])
+def predict_v3():
+    """Compute shared database features and predict with v3 models."""
+    if not v3_models_loaded:
+        return jsonify({"error": "model_unavailable"}), 503
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({"error": "request JSON object is required"}), 400
+
+    driver_code = data.get("driver_code")
+    season = data.get("season")
+    round_number = data.get("round")
+    grid_position = data.get("grid_position")
+    if not isinstance(driver_code, str) or not driver_code.strip():
+        return jsonify({"error": "driver_code must be a non-empty string"}), 400
+    if (
+        isinstance(season, bool)
+        or not isinstance(season, int)
+        or isinstance(round_number, bool)
+        or not isinstance(round_number, int)
+    ):
+        return jsonify({"error": "season and round must be integers"}), 400
+    if (
+        isinstance(grid_position, bool)
+        or not isinstance(grid_position, int)
+        or not 1 <= grid_position <= 22
+    ):
+        return jsonify({"error": "grid_position must be an integer from 1 to 22"}), 400
+
+    try:
+        features = _run_v3_db_work(
+            lambda connection: build_features_for_race(
+                connection,
+                driver_code.strip(),
+                season,
+                round_number,
+                grid_position,
+            )
+        )
+        return jsonify(_run_v3_prediction(features))
+    except RaceNotFound as exc:
+        return jsonify({"error": "race_not_found", "message": str(exc)}), 404
+    except DriverNotFound as exc:
+        return jsonify({"error": "driver_not_found", "message": str(exc)}), 404
+    except (psycopg2.OperationalError, psycopg2.InterfaceError):
+        return jsonify({"error": "database_unavailable"}), 503
+    except Exception as exc:
+        logger.error("V3 prediction failed: %s", exc)
+        return jsonify({"error": "database_unavailable"}), 503
 
 
 @app.route('/compare', methods=['POST'])
