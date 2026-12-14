@@ -2,7 +2,7 @@ package com.deltabox.backend.controller;
 
 import com.deltabox.backend.dto.DriverComparisonRequest;
 import com.deltabox.backend.dto.DriverComparisonResponse;
-import com.deltabox.backend.service.MLService;
+import com.deltabox.backend.service.MLClientService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.http.ResponseEntity;
@@ -19,10 +19,10 @@ import java.util.Map;
 @Tag(name = "DeltaBox Predictions", description = "AI-powered race predictions and driver intelligence")
 public class AIController {
 
-    private final MLService mlService;
+    private final MLClientService mlClientService;
 
-    public AIController(MLService mlService) {
-        this.mlService = mlService;
+    public AIController(MLClientService mlClientService) {
+        this.mlClientService = mlClientService;
     }
 
     /**
@@ -71,7 +71,7 @@ public class AIController {
             payload.put("gridB", request.getGridB());
             payload.put("race_id", request.getRaceId());
 
-            DriverComparisonResponse comparison = mlService.compare(payload);
+            DriverComparisonResponse comparison = mlClientService.compare(payload);
             return ResponseEntity.ok(comparison);
 
         } catch (Exception e) {
