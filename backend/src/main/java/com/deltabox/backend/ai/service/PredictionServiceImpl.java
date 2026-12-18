@@ -1,5 +1,7 @@
 package com.deltabox.backend.ai.service;
 
+import com.deltabox.backend.ai.dto.GridScenarioRequestDTO;
+import com.deltabox.backend.ai.dto.GridScenarioResultDTO;
 import com.deltabox.backend.ai.dto.PredictionRequestDTO;
 import com.deltabox.backend.ai.dto.PredictionResponseDTO;
 import com.deltabox.backend.dto.DriverIntelligenceResponse;
@@ -14,6 +16,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 
 @Service
@@ -40,22 +44,8 @@ public class PredictionServiceImpl implements PredictionService {
 
         log.info("Predicting race outcome for driverId={}, gridPosition={}", driverId, gridPosition);
 
-        // Fetch driver from DB
-        Driver driver = driverRepository.findById(driverId)
-                .orElseThrow(() -> new ResourceNotFoundException("Driver not found: " + driverId));
-
-        // Fetch the target race (for circuit & season info)
-        Race race = raceRepository.findById(request.getRaceId())
-                .orElseThrow(() -> new ResourceNotFoundException("Race not found: " + request.getRaceId()));
-
-        if (driver.getCode() == null || driver.getCode().isBlank()) {
-            throw new PredictionInputInvalidException(
-                    "Driver " + driverId + " has no code");
-        }
-        if (race.getSeason() == null || race.getRound() == null) {
-            throw new PredictionInputInvalidException(
-                    "Race " + request.getRaceId() + " has no season and round");
-        }
+        Driver driver = resolveDriver(driverId);
+        Race race = resolveRace(request.getRaceId());
 
         Map<String, Object> prediction = mlClientService.predictV3(
                 driver.getCode(), race.getSeason(), race.getRound(), gridPosition);
@@ -93,6 +83,53 @@ public class PredictionServiceImpl implements PredictionService {
                  response.isInsufficientData());
 
         return response;
+    }
+
+    @Override
+    public List<GridScenarioResultDTO> predictGridScenarios(GridScenarioRequestDTO request) {
+        Driver driver = resolveDriver(request.getDriverId());
+        Race race = resolveRace(request.getRaceId());
+
+        List<Integer> distinctGridPositions = request.getGridPositions().stream()
+                .distinct()
+                .toList();
+
+        log.info("Predicting grid scenarios for driverId={}, raceId={}, gridPositions={}",
+                 request.getDriverId(), request.getRaceId(), distinctGridPositions);
+
+        List<GridScenarioResultDTO> results = new ArrayList<>();
+        for (Integer gridPosition : distinctGridPositions) {
+            Map<String, Object> prediction = mlClientService.predictV3(
+                    driver.getCode(), race.getSeason(), race.getRound(), gridPosition);
+            DriverIntelligenceResponse mlResponse = mlClientService.mapToIntelligenceResponse(prediction);
+
+            double rfClamped = Math.max(1.0, Math.min(22.0, mlResponse.getRfPrediction()));
+            results.add(new GridScenarioResultDTO(
+                    gridPosition,
+                    Math.round(rfClamped),
+                    mlResponse.getPredictedRange()
+            ));
+        }
+
+        return results;
+    }
+
+    private Driver resolveDriver(Long driverId) {
+        Driver driver = driverRepository.findById(driverId)
+                .orElseThrow(() -> new ResourceNotFoundException("Driver not found: " + driverId));
+        if (driver.getCode() == null || driver.getCode().isBlank()) {
+            throw new PredictionInputInvalidException("Driver " + driverId + " has no code");
+        }
+        return driver;
+    }
+
+    private Race resolveRace(Long raceId) {
+        Race race = raceRepository.findById(raceId)
+                .orElseThrow(() -> new ResourceNotFoundException("Race not found: " + raceId));
+        if (race.getSeason() == null || race.getRound() == null) {
+            throw new PredictionInputInvalidException("Race " + raceId + " has no season and round");
+        }
+        return race;
     }
 
 }

@@ -1,5 +1,7 @@
 package com.deltabox.backend.ai.controller;
 
+import com.deltabox.backend.ai.dto.GridScenarioRequestDTO;
+import com.deltabox.backend.ai.dto.GridScenarioResultDTO;
 import com.deltabox.backend.ai.dto.PredictionRequestDTO;
 import com.deltabox.backend.ai.dto.PredictionResponseDTO;
 import com.deltabox.backend.ai.service.PredictionService;
@@ -213,5 +215,68 @@ public class PredictionControllerTest {
                 .andExpect(jsonPath("$.data.predictedRange").value("P10-P18"))
                 .andExpect(jsonPath("$.data.insights[0]").value("Limited historical data available"))
                 .andExpect(jsonPath("$.data.insights[1]").value("Prediction based on grid position only"));
+    }
+
+    @Test
+    void predictScenarios_ValidInput_ReturnsScenarioListShape() throws Exception {
+        GridScenarioRequestDTO request = new GridScenarioRequestDTO();
+        request.setDriverId(1L);
+        request.setRaceId(1L);
+        request.setGridPositions(List.of(1, 10));
+
+        List<GridScenarioResultDTO> mockResponse = List.of(
+                new GridScenarioResultDTO(1, 2.0, "P1–P5"),
+                new GridScenarioResultDTO(10, 9.0, "P6–P13")
+        );
+
+        when(predictionService.predictGridScenarios(any(GridScenarioRequestDTO.class)))
+                .thenReturn(mockResponse);
+
+        mockMvc.perform(post("/api/ai/predict/scenarios")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.message").value("Scenario predictions successful"))
+                .andExpect(jsonPath("$.data[0].gridPosition").value(1))
+                .andExpect(jsonPath("$.data[0].predictedPosition").value(2.0))
+                .andExpect(jsonPath("$.data[0].predictedRange").value("P1–P5"))
+                .andExpect(jsonPath("$.data[1].gridPosition").value(10))
+                .andExpect(jsonPath("$.data[1].predictedPosition").value(9.0))
+                .andExpect(jsonPath("$.data[1].predictedRange").value("P6–P13"));
+    }
+
+    @Test
+    void predictScenarios_GridPositionOutOfRange_ReturnsBadRequest() throws Exception {
+        // Arrange - 25 exceeds max (22); 1 and 10 (duplicated) are valid
+        String invalidRequest = """
+                {
+                    "driverId": 1,
+                    "raceId": 1,
+                    "gridPositions": [1, 10, 10, 25]
+                }
+                """;
+
+        // Act & Assert
+        mockMvc.perform(post("/api/ai/predict/scenarios")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(invalidRequest))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void predictScenarios_EmptyGridPositions_ReturnsBadRequest() throws Exception {
+        String invalidRequest = """
+                {
+                    "driverId": 1,
+                    "raceId": 1,
+                    "gridPositions": []
+                }
+                """;
+
+        mockMvc.perform(post("/api/ai/predict/scenarios")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(invalidRequest))
+                .andExpect(status().isBadRequest());
     }
 }

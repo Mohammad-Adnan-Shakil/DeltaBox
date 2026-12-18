@@ -1,5 +1,7 @@
 package com.deltabox.backend.ai.controller;
 
+import com.deltabox.backend.ai.dto.GridScenarioRequestDTO;
+import com.deltabox.backend.ai.dto.GridScenarioResultDTO;
 import com.deltabox.backend.ai.dto.PredictionRequestDTO;
 import com.deltabox.backend.ai.dto.PredictionResponseDTO;
 import com.deltabox.backend.ai.dto.SimulationRequestDTO;
@@ -10,6 +12,8 @@ import com.deltabox.backend.dto.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 
 import jakarta.validation.Valid;
+
+import java.util.List;
 
 import org.springframework.web.bind.annotation.*;
 
@@ -36,6 +40,19 @@ public class PredictionController {
         return new ApiResponse<>(
                 true,
                 "Prediction successful",
+                response
+        );
+    }
+
+    @PostMapping("/predict/scenarios")
+    public ApiResponse<List<GridScenarioResultDTO>> predictScenarios(
+            @Valid @RequestBody GridScenarioRequestDTO request) {
+
+        List<GridScenarioResultDTO> response = predictionService.predictGridScenarios(request);
+
+        return new ApiResponse<>(
+                true,
+                "Scenario predictions successful",
                 response
         );
     }

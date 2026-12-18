@@ -7,7 +7,7 @@ import { Card, Button, LoadingState, ErrorState, EmptyState, GuideCard } from ".
 import { useFetch, usePost } from "../hooks/useFetch";
 import usePageTitle from "../hooks/usePageTitle";
 import api from "../utils/axios";
-import { confidenceToPercent, formatImpact, impactIcon, roundPosition, teamColor } from "../utils/formatters";
+import { confidenceToPercent, roundPosition, teamColor } from "../utils/formatters";
 import PredictionDistributionChart from "../components/PredictionDistributionChart";
 
 const resultColorByPosition = (pos) => {
@@ -73,7 +73,7 @@ const guideSteps = [
   },
   {
     title: "Run the prediction",
-    description: "Click RUN PREDICTION to generate a finish range, confidence score, model breakdown, and what-if simulation.",
+    description: "Click RUN PREDICTION to generate a finish range, model breakdown, and grid-position scenarios.",
   },
   {
     title: "Use Quick Compare after your first result",
@@ -113,11 +113,14 @@ const AIPage = () => {
   const { data: drivers, loading: driversLoading, error: driversError, refetch: refetchDrivers } = useFetch("/drivers");
   const { data: races, loading: racesLoading, error: racesError, refetch: refetchRaces } = useFetch("/races");
   const { execute: runPrediction, loading: predictionLoading } = usePost("/ai/predict", { timeout: 45000 });
+  const { execute: runScenarios, loading: scenariosLoading } = usePost("/ai/predict/scenarios", { timeout: 45000 });
 
   const [selectedDriver, setSelectedDriver] = useState("");
   const [selectedRace, setSelectedRace] = useState("");
   const [gridPosition, setGridPosition] = useState(10);
+  const [altGridPosition, setAltGridPosition] = useState(1);
   const [result, setResult] = useState(null);
+  const [scenarioResults, setScenarioResults] = useState(null);
   const [actionError, setActionError] = useState("");
   const [insightsOpen, setInsightsOpen] = useState(false);
 
@@ -169,10 +172,19 @@ const AIPage = () => {
     }
   };
 
-  const handleCompare = async (pos) => {
+  const handleCompareScenarios = async (positions) => {
     if (!selectedDriver || !selectedRace) return;
-    setGridPosition(pos);
-    await handlePrediction();
+    try {
+      setActionError("");
+      const response = await runScenarios({
+        driverId: Number(selectedDriver),
+        raceId: Number(selectedRace),
+        gridPositions: positions,
+      });
+      setScenarioResults(response);
+    } catch (err) {
+      setActionError(err.message || "Scenario comparison failed");
+    }
   };
 
   if (setupLoading) return <LoadingState message="Loading AI prediction setup..." />;
@@ -203,9 +215,6 @@ const AIPage = () => {
   const trendImproving = trend === "IMPROVING";
   const trendDeclining = trend === "DECLINING";
 
-  const simOld = result?.performanceBreakdown?.career || result?.predictedPosition || 10;
-  const simNew = result?.predictedPosition || simOld;
-  const simImpact = result?.simulationImpact;
   const verdict = verdictForPosition(Number(roundedAvgFinish || 20));
 
   const sliderPercent = ((gridPosition - 1) / 19) * 100;
@@ -376,25 +385,41 @@ const AIPage = () => {
               )}
             </Button>
 
-            {/* Quick Compare */}
+            {/* Grid Position Scenarios */}
             {result && (
-              <div className="mt-4">
-                <p className="section-label mb-2">Quick Compare</p>
-                <div className="flex gap-2">
-                  {[5, 10, 15, 20].map((pos) => (
-                    <button
-                      key={pos}
-                      type="button"
-                      onClick={() => handleCompare(pos)}
-                      className={`flex-1 py-2 text-xs font-mono font-bold rounded-[var(--radius-sm)] transition-all ${
-                        gridPosition === pos
-                          ? 'bg-accentRed/20 text-accentRed border border-accentRed/40'
-                          : 'bg-[var(--color-bg-hover)] text-text-muted border border-[var(--color-border-default)] hover:bg-white/10'
-                      }`}
-                    >
-                      P{pos}
-                    </button>
-                  ))}
+              <div className="mt-4 space-y-3">
+                <div>
+                  <div className="mb-2 flex items-center justify-between">
+                    <label className="section-label">Alternative Grid Position</label>
+                    <span className="text-xs text-text-muted font-mono">P{altGridPosition}</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={1}
+                    max={22}
+                    value={altGridPosition}
+                    onChange={(e) => setAltGridPosition(Number(e.target.value))}
+                    className="w-full accent-accentRed"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => handleCompareScenarios([gridPosition, altGridPosition])}
+                    disabled={scenariosLoading}
+                    className="mt-2 w-full py-2 text-xs font-mono font-bold rounded-[var(--radius-sm)] bg-[var(--color-bg-hover)] text-text-muted border border-[var(--color-border-default)] hover:bg-white/10 transition-all disabled:opacity-50"
+                  >
+                    Compare P{gridPosition} vs P{altGridPosition}
+                  </button>
+                </div>
+                <div>
+                  <p className="section-label mb-2">Quick Compare</p>
+                  <button
+                    type="button"
+                    onClick={() => handleCompareScenarios([1, 5, 10, 15, 20])}
+                    disabled={scenariosLoading}
+                    className="w-full py-2 text-xs font-mono font-bold rounded-[var(--radius-sm)] bg-[var(--color-bg-hover)] text-text-muted border border-[var(--color-border-default)] hover:bg-white/10 transition-all disabled:opacity-50"
+                  >
+                    {scenariosLoading ? "Comparing..." : "Compare P1 / P5 / P10 / P15 / P20"}
+                  </button>
                 </div>
               </div>
             )}
@@ -594,29 +619,42 @@ const AIPage = () => {
                 </Card>
               )}
 
-              {/* What-if Simulation */}
+              {/* Grid Position Scenarios */}
               <Card delay={0.28}>
-                <p className="section-label">What-if Simulation</p>
-                <div className="mt-4 grid grid-cols-2 gap-4">
-                  <div className="rounded-[var(--radius-md)] border border-[var(--color-border-default)] bg-[var(--color-bg-elevated)] p-4">
-                    <p className="text-xs text-text-muted">CURRENT AVG</p>
-                    <p className="font-mono mt-2 text-3xl font-bold text-text-secondary">P{simOld}</p>
-                  </div>
-                  <div className="rounded-[var(--radius-md)] border border-[var(--color-border-default)] bg-[var(--color-bg-elevated)] p-4">
-                    <p className="text-xs text-text-muted">PROJECTED AVG</p>
-                    <p className="font-mono mt-2 text-3xl font-bold text-[var(--color-accent-green)]">P{simNew}</p>
-                  </div>
-                </div>
-                <p className="mt-4 text-sm text-text-secondary">
-                  {impactIcon(simImpact)} {formatImpact(simImpact)}
+                <p className="section-label">Grid Position Scenarios</p>
+                <p className="mt-1 text-xs text-text-muted">
+                  What the same model predicts if {selectedDriverData?.name || "this driver"} started from a different
+                  grid slot, each with its own 80% interval.
                 </p>
-                <p className="mt-2 text-sm text-text-secondary">
-                  Starting from <span className="font-mono">P{gridPosition}</span> instead of the current average grid context is projected to{" "}
-                  {typeof simOld === "number" && typeof simNew === "number"
-                    ? `${simNew > simOld ? "cost" : "improve"} about ${Math.abs((simNew - simOld)).toFixed(1)} positions on average finish`
-                    : "have a measurable impact on average finish"}
-                  {selectedDriverData?.name ? ` for ${selectedDriverData.name}` : ""}.
-                </p>
+                {scenarioResults && scenarioResults.length > 0 ? (
+                  <div className="mt-4 overflow-hidden rounded-[var(--radius-md)] border border-[var(--color-border-default)]">
+                    <table className="w-full text-sm">
+                      <thead>
+                        <tr className="bg-[var(--color-bg-elevated)] text-left text-xs text-text-muted uppercase tracking-wider">
+                          <th className="px-3 py-2">Start</th>
+                          <th className="px-3 py-2">Predicted Finish</th>
+                          <th className="px-3 py-2">80% Interval</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {scenarioResults.map((scenario) => (
+                          <tr key={scenario.gridPosition} className="border-t border-[var(--color-border-default)]">
+                            <td className="px-3 py-2 font-mono">P{scenario.gridPosition}</td>
+                            <td className={`px-3 py-2 font-mono font-bold ${resultColorByPosition(Math.round(scenario.predictedPosition))}`}>
+                              P{Math.round(scenario.predictedPosition)}
+                            </td>
+                            <td className="px-3 py-2 font-mono text-text-secondary">{scenario.predictedRange}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <p className="mt-4 text-sm text-text-muted">
+                    Use the compare controls on the left to see how the predicted finish changes from a different
+                    starting grid position.
+                  </p>
+                )}
               </Card>
 
               {/* Feature Importance */}
