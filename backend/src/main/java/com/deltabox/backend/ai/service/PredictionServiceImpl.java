@@ -85,6 +85,7 @@ public class PredictionServiceImpl implements PredictionService {
         response.setConfidenceReason(mlResponse.getConfidenceReason());
         response.setSimulationImpact(mlResponse.getSimulationImpact());
         response.setInsufficientData(insufficientData);
+        response.setIntervalCoverage(mlResponse.getIntervalCoverage());
 
         log.info("Prediction complete: position={}, confidence={}, rf={}, xgb={}, insufficientData={}",
                  response.getPredictedPosition(), response.getConfidence(),

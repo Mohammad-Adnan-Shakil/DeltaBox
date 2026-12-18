@@ -24,6 +24,7 @@ public class PredictionResponseDTO {
     private String confidenceReason;
     private String simulationImpact;
     private boolean insufficientData;
+    private Double intervalCoverage;
 
     public PredictionResponseDTO() {}
 
@@ -88,4 +89,7 @@ public class PredictionResponseDTO {
 
     public boolean isInsufficientData() { return insufficientData; }
     public void setInsufficientData(boolean insufficientData) { this.insufficientData = insufficientData; }
+
+    public Double getIntervalCoverage() { return intervalCoverage; }
+    public void setIntervalCoverage(Double intervalCoverage) { this.intervalCoverage = intervalCoverage; }
 }

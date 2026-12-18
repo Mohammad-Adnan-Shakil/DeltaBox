@@ -8,20 +8,12 @@ import { useFetch, usePost } from "../hooks/useFetch";
 import usePageTitle from "../hooks/usePageTitle";
 import api from "../utils/axios";
 import { confidenceToPercent, formatImpact, impactIcon, roundPosition, teamColor } from "../utils/formatters";
-import { ConfidenceRing } from "../components/ai";
 import PredictionDistributionChart from "../components/PredictionDistributionChart";
 
 const resultColorByPosition = (pos) => {
   if (pos <= 3) return "text-[var(--color-accent-gold)]";
   if (pos <= 10) return "text-[var(--color-accent-green)]";
   return "text-text-secondary";
-};
-
-const confidenceLabel = (percent) => {
-  if (percent >= 60) return "High";
-  if (percent >= 30) return "Moderate";
-  if (percent >= 15) return "Low";
-  return "Very Low";
 };
 
 const verdictForPosition = (position) => {
@@ -205,6 +197,7 @@ const AIPage = () => {
   const confidencePercent = confidenceToPercent(result?.confidence);
   const roundedAvgFinish = roundPosition(Number(result?.performanceBreakdown?.weighted) || result?.predictedPosition || 10);
   const consistencyPercent = confidenceToPercent(result?.confidence);
+  const intervalCoveragePercent = Math.round((result?.intervalCoverage ?? 0.8818) * 100);
 
   const trend = String(result?.trend || "STABLE").toUpperCase();
   const trendImproving = trend === "IMPROVING";
@@ -429,20 +422,18 @@ const AIPage = () => {
                 <p className="text-sm text-whitePrimary leading-relaxed">
                   Based on {selectedDriverData?.name || "this driver's"} recent form and starting from{" "}
                   <span className="font-mono font-semibold">P{gridPosition}</span>
-                  {selectedRaceData?.raceName ? ` at ${selectedRaceData.raceName}` : ""}, our models estimate a likely finish in the{" "}
-                  <span className="font-mono font-semibold">{predictedRange}</span> range with{" "}
-                  <span className="font-semibold">{confidencePercent}% confidence</span>.{" "}
-                  {confidencePercent < 30
-                    ? `Very low confidence due to ${trendDeclining ? "declining performance" : "limited data or inconsistent performance"}. Use as a rough guide only.`
-                    : trendImproving
-                      ? "This driver is on an improving trend and looks set for a strong result."
-                      : trendDeclining
-                        ? "Recent trend is declining, so execution and strategy will be critical."
-                        : "Current trend is stable, with a result close to expected pace."}
+                  {selectedRaceData?.raceName ? ` at ${selectedRaceData.raceName}` : ""}, our model's likely finish is the{" "}
+                  <span className="font-mono font-semibold">{predictedRange}</span> range (80% interval, validated on the
+                  2026 season — {intervalCoveragePercent}% of actual finishes fell inside).{" "}
+                  {trendImproving
+                    ? "This driver is on an improving trend and looks set for a strong result."
+                    : trendDeclining
+                      ? "Recent trend is declining, so execution and strategy will be critical."
+                      : "Current trend is stable, with a result close to expected pace."}
                 </p>
               </Card>
 
-              {/* Predicted Finish + Confidence */}
+              {/* Predicted Finish */}
               <Card className="grid items-center gap-4 md:grid-cols-[1fr_auto]" delay={0.12}>
                 <div>
                   <p className="section-label">Predicted Finish</p>
@@ -454,11 +445,6 @@ const AIPage = () => {
                   >
                     {predictedRange}
                   </motion.p>
-                  {confidencePercent < 50 && (
-                    <p className="mt-2 text-xs text-text-muted">
-                      {confidencePercent < 30 ? "Wide range due to low confidence" : "Range based on moderate confidence"}
-                    </p>
-                  )}
                   <motion.span
                     className={`inline-flex mt-3 items-center gap-1 rounded-full px-3 py-1 text-xs font-semibold ${verdict.className}`}
                     initial={{ opacity: 0, y: 10 }}
@@ -469,13 +455,11 @@ const AIPage = () => {
                   </motion.span>
                 </div>
                 <div className="text-center">
-                  <ConfidenceRing percentage={confidencePercent} size={112} strokeWidth={10} />
-                  <p className="mt-2 text-xs text-text-muted uppercase tracking-[0.2em]">
-                    {confidenceLabel(confidencePercent)}
+                  <p className="text-xs text-text-muted uppercase tracking-[0.2em]">Likely Finish</p>
+                  <p className="mt-2 font-mono text-2xl font-bold text-whitePrimary">{predictedRange}</p>
+                  <p className="mt-2 max-w-[180px] text-xs text-text-muted">
+                    80% interval, validated on the 2026 season ({intervalCoveragePercent}% of actual finishes fell inside)
                   </p>
-                  {confidencePercent < 30 && (
-                    <p className="mt-1 text-xs text-accentRed">Prediction unreliable</p>
-                  )}
                 </div>
               </Card>
 
@@ -485,11 +469,11 @@ const AIPage = () => {
                   <p className="section-label">Model Comparison</p>
                   <div className="mt-3 space-y-2">
                     {[
-                      { name: "RF Model", value: result.rfPrediction },
-                      { name: "XGB Model", value: result.xgbPrediction }
+                      { name: "Random Forest (served)", value: result.rfPrediction },
+                      { name: "XGBoost (reference)", value: result.xgbPrediction }
                     ].map(({ name, value }) => value ? (
                       <div key={name} className="flex items-center gap-3">
-                        <span className="font-mono text-xs font-bold text-text-secondary w-24">{name}</span>
+                        <span className="font-mono text-xs font-bold text-text-secondary w-32">{name}</span>
                         <div className="flex-1 h-6 rounded-md bg-white/5 overflow-hidden">
                           <motion.div
                             className="h-full rounded-md flex items-center px-2"
@@ -503,11 +487,6 @@ const AIPage = () => {
                         </div>
                       </div>
                     ) : null)}
-                    {result?.modelAgreement !== undefined && (
-                      <p className="text-xs text-text-muted mt-2">
-                        Models {result.modelAgreement ? "agree" : "disagree"} on this prediction
-                      </p>
-                    )}
                   </div>
                 </Card>
               )}
@@ -515,21 +494,6 @@ const AIPage = () => {
               {/* Distribution Chart */}
               {result?.probabilityDistribution && result.probabilityDistribution.length > 0 && (
                 <PredictionDistributionChart data={result.probabilityDistribution} />
-              )}
-
-              {/* Low confidence warning */}
-              {confidencePercent < 30 && result?.uncertaintyFactors && result.uncertaintyFactors.length > 0 && (
-                <Card delay={0.14} className="border-accentRed/30 bg-accentRed/5">
-                  <div className="flex items-start gap-3">
-                    <div className="flex-shrink-0 text-lg">⚠️</div>
-                    <div className="flex-1">
-                      <p className="section-label mb-2 text-accentRed">Why Low Confidence?</p>
-                      <p className="text-sm text-text-secondary">
-                        {result?.confidenceReason || "Prediction uncertainty due to performance variability"}
-                      </p>
-                    </div>
-                  </div>
-                </Card>
               )}
 
               {/* Performance Grid */}

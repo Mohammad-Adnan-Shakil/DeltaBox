@@ -463,6 +463,14 @@ public class MLClientService {
         if (json.has("confidence_reason") && json.get("confidence_reason").isTextual()) {
             response.setConfidenceReason(json.get("confidence_reason").asText());
         }
+
+        // Map validated interval coverage
+        if (json.has("interval") && json.get("interval").isObject()) {
+            JsonNode interval = json.get("interval");
+            if (interval.has("validated_coverage") && interval.get("validated_coverage").isNumber()) {
+                response.setIntervalCoverage(interval.get("validated_coverage").asDouble());
+            }
+        }
         
         // Map top features
         if (json.has("top_features") && json.get("top_features").isArray()) {

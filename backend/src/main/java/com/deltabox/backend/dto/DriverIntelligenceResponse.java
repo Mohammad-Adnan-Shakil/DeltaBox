@@ -22,6 +22,7 @@ public class DriverIntelligenceResponse {
     private List<String> insights;
     private Map<String, Object> divergence;
     private String confidenceReason;
+    private Double intervalCoverage;
 
     // GETTERS
 
@@ -93,6 +94,10 @@ public class DriverIntelligenceResponse {
         return confidenceReason;
     }
 
+    public Double getIntervalCoverage() {
+        return intervalCoverage;
+    }
+
     // SETTERS
 
     public void setDriverId(Long driverId) {
@@ -161,5 +166,9 @@ public class DriverIntelligenceResponse {
 
     public void setConfidenceReason(String confidenceReason) {
         this.confidenceReason = confidenceReason;
+    }
+
+    public void setIntervalCoverage(Double intervalCoverage) {
+        this.intervalCoverage = intervalCoverage;
     }
 }
