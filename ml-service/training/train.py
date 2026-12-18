@@ -262,7 +262,35 @@ def _split_results(dataset, final_min_season, train_max_season, test_season):
             test, rf_predictions, xgb_predictions
         ),
     }
-    return results
+    raw = {
+        "rf_served": np.clip(np.asarray(rf_predictions, dtype=float), 1, 22),
+        "actual": test["target_finish_position"].to_numpy(dtype=float),
+    }
+    return results, raw
+
+
+def _prediction_interval(abs_errors_calibration, rf_validation, actual_validation):
+    """80th-percentile interval from calibration residuals, validated on held-out data."""
+    q80 = float(np.percentile(abs_errors_calibration, 80))
+    low = np.clip(np.round(rf_validation - q80), 1, 22)
+    high = np.clip(np.round(rf_validation + q80), 1, 22)
+    within_interval = (actual_validation >= low) & (actual_validation <= high)
+    return {
+        "q80": q80,
+        "calibration_season": 2025,
+        "validation_season": 2026,
+        "coverage_target": 0.8,
+        "validated_coverage": float(within_interval.mean()),
+        "row_counts": {
+            "calibration": int(len(abs_errors_calibration)),
+            "validation": int(len(actual_validation)),
+        },
+        "method": (
+            "80th percentile of |actual finish - clamped RF prediction| on "
+            "held-out 2025 (train 2020-2024), validated on held-out 2026 "
+            "(train 2020-2025)"
+        ),
+    }
 
 
 def _git_sha():
@@ -386,9 +414,11 @@ def main():
     if dataset.empty:
         raise RuntimeError("Training dataset is empty.")
 
+    results_a, raw_a = _split_results(dataset, args.final_min_season, 2024, 2025)
+    results_b, raw_b = _split_results(dataset, args.final_min_season, 2025, 2026)
     evaluations = {
-        "A": _split_results(dataset, args.final_min_season, 2024, 2025),
-        "B": _split_results(dataset, args.final_min_season, 2025, 2026),
+        "A": results_a,
+        "B": results_b,
         "C": {},
     }
     for min_season in (2010, 2014, 2018, 2020, 2022):
@@ -402,6 +432,17 @@ def main():
             "random_forest": _train_and_measure(train, test, "rf")[1],
             "xgboost": _train_and_measure(train, test, "xgb")[1],
         }
+
+    interval_report = _prediction_interval(
+        np.abs(raw_a["rf_served"] - raw_a["actual"]),
+        raw_b["rf_served"],
+        raw_b["actual"],
+    )
+    interval_report["git_commit_sha"] = _git_sha()
+    interval_report["timestamp_utc"] = datetime.now(timezone.utc).isoformat()
+    (MODEL_DIR / "interval_v3.json").write_text(
+        json.dumps(interval_report, indent=2) + "\n", encoding="utf-8"
+    )
 
     final_model = _save_final_models(dataset, args.final_min_season)
     status_conn = _connect()
@@ -434,7 +475,14 @@ def main():
     print(f"Final training rows: {final_model['row_count']}")
     print(f"Final training range: {final_model}")
     print(f"Status breakdown: {status_breakdown}")
-    print("Saved rf_v3.joblib, xgb_v3.joblib, feature_names_v3.json, metrics_v3.json")
+    print(
+        f"\nPrediction interval: q80={interval_report['q80']:.4f} "
+        f"validated_2026_coverage={interval_report['validated_coverage']:.4f}"
+    )
+    print(
+        "Saved rf_v3.joblib, xgb_v3.joblib, feature_names_v3.json, "
+        "metrics_v3.json, interval_v3.json"
+    )
 
 
 if __name__ == "__main__":

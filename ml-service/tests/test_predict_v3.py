@@ -148,6 +148,100 @@ def test_v3_prediction_unexpected_error_returns_500(monkeypatch):
     assert response.json == {"error": "prediction_failed"}
 
 
+class _FakeV3Model:
+    def __init__(self, value, feature_importances=None):
+        self.value = value
+        self.feature_importances_ = feature_importances if feature_importances is not None else []
+
+    def predict(self, _feature_values):
+        return [self.value]
+
+
+def _fake_features():
+    return {
+        "career_avg_finish": 5.0,
+        "career_wins": 2,
+        "career_poles": 1,
+        "recent_5_avg": 4.0,
+        "recent_10_avg": 4.5,
+        "circuit_avg_finish": 5.0,
+        "circuit_appearances": 3,
+        "season_avg_finish": 5.0,
+        "grid_position": 5,
+        "team_circuit_avg_finish": 5.0,
+        "career_race_count": 10,
+    }
+
+
+def _stub_v3_prediction(monkeypatch, module, rf_value, xgb_value=5.0,
+                         q80=2.3, validated_coverage=0.81):
+    monkeypatch.setattr(module, "_run_v3_db_work", lambda _work: _fake_features())
+    monkeypatch.setitem(module.models, "rf_v3", _FakeV3Model(rf_value))
+    monkeypatch.setitem(module.models, "xgb_v3", _FakeV3Model(xgb_value))
+    monkeypatch.setattr(
+        module,
+        "interval_v3",
+        {"q80": q80, "validated_coverage": validated_coverage},
+    )
+    monkeypatch.setattr(module, "interval_v3_loaded", True)
+
+
+def test_v3_predicted_range_matches_interval_from_json(monkeypatch):
+    module = _load_app(monkeypatch)
+    _stub_v3_prediction(monkeypatch, module, rf_value=5.6, q80=2.3, validated_coverage=0.81)
+
+    response = module.app.test_client().post(
+        "/v3/predict",
+        json={"driver_code": "HAM", "season": 2026, "round": 5, "grid_position": 5},
+    )
+
+    assert response.status_code == 200
+    body = response.json
+    assert body["predicted_range"] == "P3–P8"
+    assert body["interval"] == {
+        "low": 3,
+        "high": 8,
+        "coverage_target": 0.8,
+        "validated_coverage": 0.81,
+        "method": "empirical held-out residuals",
+    }
+
+
+def test_v3_predicted_range_clamps_to_valid_positions(monkeypatch):
+    module = _load_app(monkeypatch)
+    _stub_v3_prediction(monkeypatch, module, rf_value=1.0, q80=5.0)
+
+    low_response = module.app.test_client().post(
+        "/v3/predict",
+        json={"driver_code": "HAM", "season": 2026, "round": 5, "grid_position": 5},
+    )
+    assert low_response.status_code == 200
+    assert low_response.json["interval"]["low"] >= 1
+    assert low_response.json["interval"]["high"] <= 22
+
+    _stub_v3_prediction(monkeypatch, module, rf_value=22.0, q80=5.0)
+    high_response = module.app.test_client().post(
+        "/v3/predict",
+        json={"driver_code": "HAM", "season": 2026, "round": 5, "grid_position": 5},
+    )
+    assert high_response.status_code == 200
+    assert high_response.json["interval"]["low"] >= 1
+    assert high_response.json["interval"]["high"] <= 22
+
+
+def test_v3_predict_unavailable_when_interval_missing(monkeypatch):
+    module = _load_app(monkeypatch)
+    monkeypatch.setattr(module, "interval_v3_loaded", False)
+
+    response = module.app.test_client().post(
+        "/v3/predict",
+        json={"driver_code": "HAM", "season": 2026, "round": 5, "grid_position": 5},
+    )
+
+    assert response.status_code == 503
+    assert response.json == {"error": "model_unavailable"}
+
+
 @pytest.fixture
 def database_app(monkeypatch):
     password = os.getenv("DB_PASS")

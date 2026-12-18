@@ -1,0 +1,14 @@
+{
+  "q80": 3.7546698412698407,
+  "calibration_season": 2025,
+  "validation_season": 2026,
+  "coverage_target": 0.8,
+  "validated_coverage": 0.8817567567567568,
+  "row_counts": {
+    "calibration": 419,
+    "validation": 296
+  },
+  "method": "80th percentile of |actual finish - clamped RF prediction| on held-out 2025 (train 2020-2024), validated on held-out 2026 (train 2020-2025)",
+  "git_commit_sha": "76710a538df000fdb5c02e7bf892135305840b5b",
+  "timestamp_utc": "2026-12-18T15:50:31.976403+00:00"
+}

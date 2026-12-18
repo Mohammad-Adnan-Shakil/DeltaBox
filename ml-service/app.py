@@ -83,6 +83,8 @@ training_in_progress = False
 v3_models_loaded = False
 v3_pool = None
 v3_database_url = os.getenv("DATABASE_URL")
+interval_v3 = None
+interval_v3_loaded = False
 
 
 def check_models_exist():
@@ -160,6 +162,28 @@ def load_v3_models():
 
 
 load_v3_models()
+
+
+def load_interval_v3():
+    """Load the empirical 80% prediction interval calibrated on held-out residuals."""
+    global interval_v3, interval_v3_loaded
+    try:
+        with open(os.path.join(MODELS_DIR, "interval_v3.json"), encoding="utf-8") as file:
+            data = json.load(file)
+        interval_v3 = {
+            "q80": float(data["q80"]),
+            "validated_coverage": float(data["validated_coverage"]),
+        }
+        interval_v3_loaded = True
+        logger.info("V3 prediction interval loaded successfully")
+        return True
+    except Exception as exc:
+        logger.error("Error loading v3 prediction interval: %s", exc)
+        interval_v3_loaded = False
+        return False
+
+
+load_interval_v3()
 
 
 def _get_v3_pool():
@@ -265,9 +289,10 @@ def _run_v3_prediction(features):
         career_avg, season_avg, recent_avg, trend, consistency
     )
     impact = simulate_impact(rf_prediction, avg_finish)
-    predicted_range = calculate_prediction_range(
-        avg_finish, confidence * 100, trend, impact
-    )
+    q80 = interval_v3["q80"]
+    interval_low = max(1, round(rf_prediction - q80))
+    interval_high = min(22, round(rf_prediction + q80))
+    predicted_range = f"P{interval_low}–P{interval_high}"
     insights = get_final_insights(
         get_dynamic_weights(trend, consistency),
         trend,
@@ -289,6 +314,13 @@ def _run_v3_prediction(features):
         "final_insight": insights[0] if insights else "",
         "top_features": top_features,
         "predicted_range": predicted_range,
+        "interval": {
+            "low": interval_low,
+            "high": interval_high,
+            "coverage_target": 0.8,
+            "validated_coverage": interval_v3["validated_coverage"],
+            "method": "empirical held-out residuals",
+        },
         "probability_distribution": calculate_probability_distribution(
             avg_finish, confidence * 100
         ),
@@ -852,7 +884,7 @@ def predict():
 @app.route('/v3/predict', methods=['POST'])
 def predict_v3():
     """Compute shared database features and predict with v3 models."""
-    if not v3_models_loaded:
+    if not v3_models_loaded or not interval_v3_loaded:
         return jsonify({"error": "model_unavailable"}), 503
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
