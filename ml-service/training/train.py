@@ -5,6 +5,7 @@ import json
 import os
 import subprocess
 import sys
+from collections import Counter
 from datetime import datetime, timezone
 from importlib import metadata
 from pathlib import Path
@@ -293,6 +294,20 @@ def _prediction_interval(abs_errors_calibration, rf_validation, actual_validatio
     }
 
 
+def _residual_pmf(actual, rf_clamped):
+    """Empirical PMF of signed residuals (actual - round(clamped RF)), offset -> fraction."""
+    rf_rounded = np.round(np.asarray(rf_clamped, dtype=float)).astype(int)
+    actual_rounded = np.round(np.asarray(actual, dtype=float)).astype(int)
+    residuals = actual_rounded - rf_rounded
+    counts = Counter(int(offset) for offset in residuals)
+    total = len(residuals)
+    pmf = {
+        str(offset): count / total
+        for offset, count in sorted(counts.items())
+    }
+    return pmf, total
+
+
 def _git_sha():
     return subprocess.check_output(
         ["git", "rev-parse", "HEAD"], cwd=ROOT.parent, text=True
@@ -438,6 +453,11 @@ def main():
         raw_b["rf_served"],
         raw_b["actual"],
     )
+    residual_pmf, residual_pmf_row_count = _residual_pmf(
+        raw_a["actual"], raw_a["rf_served"]
+    )
+    interval_report["residual_pmf"] = residual_pmf
+    interval_report["residual_pmf_row_count"] = residual_pmf_row_count
     interval_report["git_commit_sha"] = _git_sha()
     interval_report["timestamp_utc"] = datetime.now(timezone.utc).isoformat()
     (MODEL_DIR / "interval_v3.json").write_text(
@@ -478,6 +498,10 @@ def main():
     print(
         f"\nPrediction interval: q80={interval_report['q80']:.4f} "
         f"validated_2026_coverage={interval_report['validated_coverage']:.4f}"
+    )
+    print(
+        f"Residual PMF: {residual_pmf_row_count} rows, "
+        f"{len(residual_pmf)} distinct offsets"
     )
     print(
         "Saved rf_v3.joblib, xgb_v3.joblib, feature_names_v3.json, "

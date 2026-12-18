@@ -170,9 +170,14 @@ def load_interval_v3():
     try:
         with open(os.path.join(MODELS_DIR, "interval_v3.json"), encoding="utf-8") as file:
             data = json.load(file)
+        residual_pmf = {
+            int(offset): float(fraction)
+            for offset, fraction in data["residual_pmf"].items()
+        }
         interval_v3 = {
             "q80": float(data["q80"]),
             "validated_coverage": float(data["validated_coverage"]),
+            "residual_pmf": residual_pmf,
         }
         interval_v3_loaded = True
         logger.info("V3 prediction interval loaded successfully")
@@ -321,8 +326,8 @@ def _run_v3_prediction(features):
             "validated_coverage": interval_v3["validated_coverage"],
             "method": "empirical held-out residuals",
         },
-        "probability_distribution": calculate_probability_distribution(
-            avg_finish, confidence * 100
+        "probability_distribution": calculate_probability_distribution_from_residuals(
+            rf_prediction, interval_v3["residual_pmf"]
         ),
         "trend": trend,
         "uncertainty_factors": calculate_uncertainty_factors(
@@ -574,8 +579,28 @@ def calculate_probability_distribution(avg_finish: float, confidence: float) -> 
     total = sum(d["probability"] for d in distribution)
     for d in distribution:
         d["probability"] = d["probability"] / total
-    
+
     return distribution
+
+
+def calculate_probability_distribution_from_residuals(
+    rf_prediction: float, residual_pmf: Dict[int, float]
+) -> List[Dict[str, float]]:
+    """Build the finish-position distribution from empirical held-out RF residuals.
+
+    r = round(clamped RF); for each held-out offset k with empirical mass pmf[k],
+    that mass lands on clamp(r + k, 1, 22). Same shape/units as the old heuristic:
+    a list of {"position": int, "probability": fraction}, summing to 1.0.
+    """
+    served = round(rf_prediction)
+    mass = {position: 0.0 for position in range(1, 23)}
+    for offset, fraction in residual_pmf.items():
+        position = min(22, max(1, served + offset))
+        mass[position] += fraction
+    return [
+        {"position": position, "probability": mass[position]}
+        for position in range(1, 23)
+    ]
 
 
 def run_prediction(input_data: Dict[str, Any]) -> Dict[str, Any]:

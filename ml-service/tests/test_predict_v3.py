@@ -174,14 +174,18 @@ def _fake_features():
 
 
 def _stub_v3_prediction(monkeypatch, module, rf_value, xgb_value=5.0,
-                         q80=2.3, validated_coverage=0.81):
+                         q80=2.3, validated_coverage=0.81, residual_pmf=None):
     monkeypatch.setattr(module, "_run_v3_db_work", lambda _work: _fake_features())
     monkeypatch.setitem(module.models, "rf_v3", _FakeV3Model(rf_value))
     monkeypatch.setitem(module.models, "xgb_v3", _FakeV3Model(xgb_value))
     monkeypatch.setattr(
         module,
         "interval_v3",
-        {"q80": q80, "validated_coverage": validated_coverage},
+        {
+            "q80": q80,
+            "validated_coverage": validated_coverage,
+            "residual_pmf": residual_pmf if residual_pmf is not None else {0: 1.0},
+        },
     )
     monkeypatch.setattr(module, "interval_v3_loaded", True)
 
@@ -240,6 +244,70 @@ def test_v3_predict_unavailable_when_interval_missing(monkeypatch):
 
     assert response.status_code == 503
     assert response.json == {"error": "model_unavailable"}
+
+
+def test_v3_probability_distribution_matches_shape_and_sums_to_one(monkeypatch):
+    module = _load_app(monkeypatch)
+    residual_pmf = {-1: 0.25, 0: 0.5, 1: 0.25}
+    _stub_v3_prediction(monkeypatch, module, rf_value=5.0, residual_pmf=residual_pmf)
+
+    response = module.app.test_client().post(
+        "/v3/predict",
+        json={"driver_code": "HAM", "season": 2026, "round": 5, "grid_position": 5},
+    )
+
+    assert response.status_code == 200
+    distribution = response.json["probability_distribution"]
+
+    # same shape as the old heuristic: list of {"position": int, "probability": fraction}
+    assert [item["position"] for item in distribution] == list(range(1, 23))
+    assert all(set(item.keys()) == {"position", "probability"} for item in distribution)
+
+    total = sum(item["probability"] for item in distribution)
+    assert total == pytest.approx(1.0)
+
+    by_position = {item["position"]: item["probability"] for item in distribution}
+    assert by_position[4] == pytest.approx(0.25)
+    assert by_position[5] == pytest.approx(0.5)
+    assert by_position[6] == pytest.approx(0.25)
+
+
+def test_v3_probability_distribution_clamps_residual_mass_to_edges(monkeypatch):
+    module = _load_app(monkeypatch)
+
+    _stub_v3_prediction(
+        monkeypatch, module, rf_value=2.0, residual_pmf={-3: 0.4, 0: 0.6}
+    )
+    low_response = module.app.test_client().post(
+        "/v3/predict",
+        json={"driver_code": "HAM", "season": 2026, "round": 5, "grid_position": 5},
+    )
+    assert low_response.status_code == 200
+    low_by_position = {
+        item["position"]: item["probability"]
+        for item in low_response.json["probability_distribution"]
+    }
+    # r=2, offset=-3 -> position -1, clamped to P1
+    assert low_by_position[1] == pytest.approx(0.4)
+    assert low_by_position[2] == pytest.approx(0.6)
+    assert sum(low_by_position.values()) == pytest.approx(1.0)
+
+    _stub_v3_prediction(
+        monkeypatch, module, rf_value=21.0, residual_pmf={0: 0.7, 5: 0.3}
+    )
+    high_response = module.app.test_client().post(
+        "/v3/predict",
+        json={"driver_code": "HAM", "season": 2026, "round": 5, "grid_position": 5},
+    )
+    assert high_response.status_code == 200
+    high_by_position = {
+        item["position"]: item["probability"]
+        for item in high_response.json["probability_distribution"]
+    }
+    # r=21, offset=5 -> position 26, clamped to P22
+    assert high_by_position[21] == pytest.approx(0.7)
+    assert high_by_position[22] == pytest.approx(0.3)
+    assert sum(high_by_position.values()) == pytest.approx(1.0)
 
 
 @pytest.fixture
