@@ -59,8 +59,35 @@ def test_health_reports_v3_and_database_flags(monkeypatch):
     module = _load_app(monkeypatch)
     response = module.app.test_client().get("/health")
     assert response.status_code == 200
+    assert response.json["status"] == "ok"
+    assert response.json["models_loaded"] is True
     assert response.json["models_v3_loaded"] is True
+    assert response.json["interval_loaded"] is True
     assert response.json["database_configured"] is False
+
+
+def test_health_returns_503_when_v3_models_not_loaded(monkeypatch):
+    module = _load_app(monkeypatch)
+    monkeypatch.setattr(module, "v3_models_loaded", False)
+
+    response = module.app.test_client().get("/health")
+
+    assert response.status_code == 503
+    assert response.json["status"] == "model_unavailable"
+    assert response.json["models_loaded"] is False
+
+
+def test_health_returns_503_when_interval_not_loaded(monkeypatch):
+    module = _load_app(monkeypatch)
+    monkeypatch.setattr(module, "interval_v3_loaded", False)
+
+    response = module.app.test_client().get("/health")
+
+    assert response.status_code == 503
+    assert response.json["status"] == "model_unavailable"
+    assert response.json["models_loaded"] is False
+    assert response.json["models_v3_loaded"] is True
+    assert response.json["interval_loaded"] is False
 
 
 class _FakeConnection:

@@ -4,10 +4,7 @@ import com.deltabox.backend.ai.dto.GridScenarioRequestDTO;
 import com.deltabox.backend.ai.dto.GridScenarioResultDTO;
 import com.deltabox.backend.ai.dto.PredictionRequestDTO;
 import com.deltabox.backend.ai.dto.PredictionResponseDTO;
-import com.deltabox.backend.ai.dto.SimulationRequestDTO;
-import com.deltabox.backend.ai.dto.SimulationResponseDTO;
 import com.deltabox.backend.ai.service.PredictionService;
-import com.deltabox.backend.ai.service.SimulationService;
 import com.deltabox.backend.dto.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 
@@ -23,12 +20,9 @@ import org.springframework.web.bind.annotation.*;
 public class PredictionController {
 
     private final PredictionService predictionService;
-    private final SimulationService simulationService;
 
-    public PredictionController(PredictionService predictionService,
-                                SimulationService simulationService) {
+    public PredictionController(PredictionService predictionService) {
         this.predictionService = predictionService;
-        this.simulationService = simulationService;
     }
 
     @PostMapping("/predict")
@@ -54,19 +48,6 @@ public class PredictionController {
                 true,
                 "Scenario predictions successful",
                 response
-        );
-    }
-
-    @PostMapping("/simulate")
-    public ApiResponse<SimulationResponseDTO> simulate(
-            @RequestBody SimulationRequestDTO request) {
-
-        SimulationResponseDTO result = simulationService.simulate(request);
-
-        return new ApiResponse<>(
-                true,
-                "Simulation complete",
-                result
         );
     }
 }

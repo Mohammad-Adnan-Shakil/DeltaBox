@@ -209,7 +209,9 @@ const AIPage = () => {
   const confidencePercent = confidenceToPercent(result?.confidence);
   const roundedAvgFinish = roundPosition(Number(result?.performanceBreakdown?.weighted) || result?.predictedPosition || 10);
   const consistencyPercent = confidenceToPercent(result?.confidence);
-  const intervalCoveragePercent = Math.round((result?.intervalCoverage ?? 0.8818) * 100);
+  const intervalCoveragePercent = result?.intervalCoverage != null
+    ? Math.round(result.intervalCoverage * 100)
+    : null;
 
   const trend = String(result?.trend || "STABLE").toUpperCase();
   const trendImproving = trend === "IMPROVING";
@@ -449,7 +451,7 @@ const AIPage = () => {
                   <span className="font-mono font-semibold">P{gridPosition}</span>
                   {selectedRaceData?.raceName ? ` at ${selectedRaceData.raceName}` : ""}, our model's likely finish is the{" "}
                   <span className="font-mono font-semibold">{predictedRange}</span> range (80% interval, validated on the
-                  2026 season — {intervalCoveragePercent}% of actual finishes fell inside).{" "}
+                  2026 season{intervalCoveragePercent != null ? ` — ${intervalCoveragePercent}% of actual finishes fell inside` : ""}).{" "}
                   {trendImproving
                     ? "This driver is on an improving trend and looks set for a strong result."
                     : trendDeclining
@@ -483,7 +485,8 @@ const AIPage = () => {
                   <p className="text-xs text-text-muted uppercase tracking-[0.2em]">Likely Finish</p>
                   <p className="mt-2 font-mono text-2xl font-bold text-whitePrimary">{predictedRange}</p>
                   <p className="mt-2 max-w-[180px] text-xs text-text-muted">
-                    80% interval, validated on the 2026 season ({intervalCoveragePercent}% of actual finishes fell inside)
+                    80% interval, validated on the 2026 season
+                    {intervalCoveragePercent != null ? ` (${intervalCoveragePercent}% of actual finishes fell inside)` : ""}
                   </p>
                 </div>
               </Card>

@@ -98,17 +98,17 @@ class MLServiceAvailabilityTest {
     }
 
     @Test
-    void mlClientMapsConnectionFailureToUnavailableException() {
+    void predictV3MapsConnectionFailureToUnavailableException() {
         RestTemplate restTemplate = new RestTemplate();
         MockRestServiceServer server = MockRestServiceServer.bindTo(restTemplate).build();
-        server.expect(once(), requestTo("http://ml-service.test/predict"))
+        server.expect(once(), requestTo("http://ml-service.test/v3/predict"))
                 .andRespond(withException(new java.net.SocketTimeoutException("timeout")));
 
         MLClientService client = new MLClientService(
                 restTemplate, new ObjectMapper(), "http://ml-service.test");
 
         assertThrows(MlServiceUnavailableException.class,
-                () -> client.predict(java.util.Map.of("driver_id", 1)));
+                () -> client.predictV3("HAM", 2026, 18, 3));
         server.verify();
     }
 

@@ -1,8 +1,5 @@
 package com.deltabox.backend.controller;
 
-import com.deltabox.backend.dto.DriverComparisonRequest;
-import com.deltabox.backend.dto.DriverComparisonResponse;
-import com.deltabox.backend.service.MLClientService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.http.ResponseEntity;
@@ -18,12 +15,6 @@ import java.util.Map;
 @RequestMapping("/api/ai")
 @Tag(name = "DeltaBox Predictions", description = "AI-powered race predictions and driver intelligence")
 public class AIController {
-
-    private final MLClientService mlClientService;
-
-    public AIController(MLClientService mlClientService) {
-        this.mlClientService = mlClientService;
-    }
 
     /**
      * GET /api/ai/model-metrics
@@ -52,31 +43,6 @@ public class AIController {
         } catch (Exception e) {
             Map<String, String> error = new LinkedHashMap<>();
             error.put("error", "Failed to load model metrics");
-            error.put("message", e.getMessage());
-            return ResponseEntity.status(500).body(error);
-        }
-    }
-
-    /**
-     * POST /api/ai/compare
-     * Compare two drivers and calculate win probabilities
-     */
-    @PostMapping("/compare")
-    public ResponseEntity<?> compareDrivers(@RequestBody DriverComparisonRequest request) {
-        try {
-            Map<String, Object> payload = new LinkedHashMap<>();
-            payload.put("driverA_id", request.getDriverAId());
-            payload.put("driverB_id", request.getDriverBId());
-            payload.put("gridA", request.getGridA());
-            payload.put("gridB", request.getGridB());
-            payload.put("race_id", request.getRaceId());
-
-            DriverComparisonResponse comparison = mlClientService.compare(payload);
-            return ResponseEntity.ok(comparison);
-
-        } catch (Exception e) {
-            Map<String, String> error = new LinkedHashMap<>();
-            error.put("error", "Driver comparison failed");
             error.put("message", e.getMessage());
             return ResponseEntity.status(500).body(error);
         }

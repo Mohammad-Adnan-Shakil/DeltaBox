@@ -1,12 +1,11 @@
 import { useNavigate } from "react-router-dom";
-import { Users, Flag, Calendar, Brain } from "lucide-react";
+import { Users, Flag, Calendar } from "lucide-react";
 import StatCard from "../common/StatCard";
 
 export const StatCardsRow = ({
   driversCount = 0,
   totalRaces = 0,
   completedRaces = 0,
-  modelAccuracy = 0,
 }) => {
   const navigate = useNavigate();
 
@@ -21,14 +20,6 @@ export const StatCardsRow = ({
         color="green"
         trend={totalRaces > 0 ? Math.round((completedRaces / totalRaces) * 100) : 0}
       />
-      {modelAccuracy > 0 && (
-        <StatCard
-          label="Model Accuracy"
-          value={modelAccuracy}
-          icon={Brain}
-          color="yellow"
-        />
-      )}
     </div>
   );
 };
