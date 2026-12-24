@@ -1,14 +1,20 @@
 ﻿import { useMemo, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
-  Brain, Cpu, Lightbulb, LoaderCircle, TrendingDown, TrendingUp, ChevronDown, ChevronUp, BookOpen, Star, Swords, Zap, Trophy
+  Brain, Lightbulb, LoaderCircle, ChevronDown, ChevronUp, BookOpen, Star, Swords, Zap, Trophy
 } from "lucide-react";
 import { Card, Button, LoadingState, ErrorState, EmptyState, GuideCard } from "../components/common";
 import { useFetch, usePost } from "../hooks/useFetch";
 import usePageTitle from "../hooks/usePageTitle";
 import api from "../utils/axios";
-import { confidenceToPercent, roundPosition, teamColor } from "../utils/formatters";
+import { roundPosition, teamColor } from "../utils/formatters";
 import PredictionDistributionChart from "../components/PredictionDistributionChart";
+
+const humanizeFeatureName = (name) =>
+  String(name || "")
+    .split("_")
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(" ");
 
 const resultColorByPosition = (pos) => {
   if (pos <= 3) return "text-[var(--color-accent-gold)]";
@@ -101,7 +107,7 @@ const EmptyPredictionState = () => (
       </svg>
       <p className="font-display font-bold text-3xl uppercase tracking-widest text-text-secondary">Configure prediction to begin</p>
       <p className="mt-2 max-w-md text-sm text-text-muted">
-        Select a driver and race from the panel, then run XGBoost/Random Forest intelligence to get confidence-based predictions and what-if simulations.
+        Select a driver and race from the panel, then run XGBoost/Random Forest intelligence to get a validated prediction interval and what-if simulations.
       </p>
     </motion.div>
   </Card>
@@ -206,16 +212,10 @@ const AIPage = () => {
   }
 
   const predictedRange = result?.predictedRange || "P5–P10";
-  const confidencePercent = confidenceToPercent(result?.confidence);
-  const roundedAvgFinish = roundPosition(Number(result?.performanceBreakdown?.weighted) || result?.predictedPosition || 10);
-  const consistencyPercent = confidenceToPercent(result?.confidence);
+  const roundedAvgFinish = roundPosition(result?.predictedPosition || 10);
   const intervalCoveragePercent = result?.intervalCoverage != null
     ? Math.round(result.intervalCoverage * 100)
     : null;
-
-  const trend = String(result?.trend || "STABLE").toUpperCase();
-  const trendImproving = trend === "IMPROVING";
-  const trendDeclining = trend === "DECLINING";
 
   const verdict = verdictForPosition(Number(roundedAvgFinish || 20));
 
@@ -223,14 +223,12 @@ const AIPage = () => {
 
   const getSafeMostLikely = () => {
     const distribution = result?.probabilityDistribution;
+    const [min, max] = predictedRange.replace("P", "").split("–").map(Number);
     if (!distribution || distribution.length === 0) {
-      const [min, max] = predictedRange.replace("P", "").split("–").map(Number);
       return Math.round((min + max) / 2);
     }
-    const peak = distribution.reduce((max, item) => 
+    const peak = distribution.reduce((max, item) =>
       item.probability > max.probability ? item : max, distribution[0]).position;
-    const [min, max] = predictedRange.replace("P", "").split("–").map(Number);
-    if (confidencePercent < 30) return Math.round((min + max) / 2);
     return Math.min(Math.max(peak, min), max);
   };
 
@@ -451,12 +449,7 @@ const AIPage = () => {
                   <span className="font-mono font-semibold">P{gridPosition}</span>
                   {selectedRaceData?.raceName ? ` at ${selectedRaceData.raceName}` : ""}, our model's likely finish is the{" "}
                   <span className="font-mono font-semibold">{predictedRange}</span> range (80% interval, validated on the
-                  2026 season{intervalCoveragePercent != null ? ` — ${intervalCoveragePercent}% of actual finishes fell inside` : ""}).{" "}
-                  {trendImproving
-                    ? "This driver is on an improving trend and looks set for a strong result."
-                    : trendDeclining
-                      ? "Recent trend is declining, so execution and strategy will be critical."
-                      : "Current trend is stable, with a result close to expected pace."}
+                  2026 season{intervalCoveragePercent != null ? ` — ${intervalCoveragePercent}% of actual finishes fell inside` : ""}).
                 </p>
               </Card>
 
@@ -524,100 +517,28 @@ const AIPage = () => {
                 <PredictionDistributionChart data={result.probabilityDistribution} />
               )}
 
-              {/* Performance Grid */}
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-                {[
-                  { label: "AVG FINISH", value: `P${roundedAvgFinish}`, delay: 0.16 },
-                  { label: "CONSISTENCY", value: `${consistencyPercent}%`, bar: true, delay: 0.2 },
-                  { label: "TREND", value: trend, icon: trendImproving ? TrendingUp : trendDeclining ? TrendingDown : Cpu, color: trendImproving ? 'text-[var(--color-accent-green)]' : trendDeclining ? 'text-accentRed' : 'text-text-secondary', delay: 0.24 },
-                ].map((item) => (
-                  <Card key={item.label} delay={item.delay}>
-                    <p className="section-label">{item.label}</p>
-                    {item.icon ? (
-                      <div className="mt-3 flex items-center gap-2">
-                        <item.icon className={`h-5 w-5 ${item.color}`} />
-                        <p className={`text-xl font-semibold ${item.color}`}>{item.value}</p>
-                      </div>
-                    ) : (
-                      <p className="font-mono mt-2 text-4xl font-bold">{item.value}</p>
-                    )}
-                    {item.bar && (
-                      <div className="mt-3 h-2 rounded-full bg-white/10">
-                        <motion.div
-                          className="h-2 rounded-full bg-[var(--color-accent-green)]"
-                          initial={{ width: 0 }}
-                          animate={{ width: `${consistencyPercent}%` }}
-                          transition={{ duration: 0.8, delay: 0.4 }}
-                        />
-                      </div>
-                    )}
-                  </Card>
-                ))}
-              </div>
+              {/* Predicted Finish (avg) */}
+              <Card delay={0.16}>
+                <p className="section-label">AVG FINISH</p>
+                <p className="font-mono mt-2 text-4xl font-bold">P{roundedAvgFinish}</p>
+              </Card>
 
               {/* Performance Breakdown */}
               {result?.performanceBreakdown && (
                 <Card delay={0.26}>
                   <p className="section-label">Performance Breakdown</p>
-                  <p className="text-xs text-text-muted mb-4">Prediction dynamically adjusts weighting between long-term skill, current season form, and recent race performance based on driver trend and consistency</p>
-                  <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
+                  <p className="text-xs text-text-muted mb-4">Career, current season, and recent-form average finishing positions.</p>
+                  <div className="grid grid-cols-3 gap-4">
                     {[
-                      { label: "Career Form", value: result.performanceBreakdown.career, className: "bg-[var(--color-bg-elevated)] border-[var(--color-border-default)]" },
-                      { label: "Season Form", value: result.performanceBreakdown.season, className: "bg-[var(--color-bg-elevated)] border-[var(--color-border-default)]" },
-                      { label: "Recent Form", value: result.performanceBreakdown.recent, className: "bg-[var(--color-bg-elevated)] border-[var(--color-border-default)]" },
-                      { label: "Weighted Avg", value: result.performanceBreakdown.weighted, className: "border-accentRed/30 bg-accentRed/10" },
+                      { label: "Career Form", value: result.performanceBreakdown.career },
+                      { label: "Season Form", value: result.performanceBreakdown.season },
+                      { label: "Recent Form", value: result.performanceBreakdown.recent },
                     ].map((item) => (
-                      <div key={item.label} className={`rounded-[var(--radius-md)] border p-3 ${item.className}`}>
+                      <div key={item.label} className="rounded-[var(--radius-md)] border p-3 bg-[var(--color-bg-elevated)] border-[var(--color-border-default)]">
                         <p className="text-xs text-text-muted">{item.label}</p>
                         <p className="font-mono mt-1 text-2xl font-bold text-whitePrimary">P{item.value?.toFixed(1) || "N/A"}</p>
                       </div>
                     ))}
-                  </div>
-                  {result?.appliedWeights && (
-                    <div className="mt-4 rounded-[var(--radius-md)] border border-[var(--color-border-default)] bg-black/30 p-3">
-                      <p className="text-xs text-text-muted mb-2">Weights Applied:</p>
-                      <div className="flex flex-wrap gap-3">
-                        {Object.entries(result.appliedWeights).map(([key, val]) => (
-                          <span key={key} className="text-sm">
-                            <span className="text-text-muted">{key.charAt(0).toUpperCase() + key.slice(1)}:</span>{" "}
-                            <span className="font-mono font-semibold text-[var(--color-accent-gold)]">{(val * 100).toFixed(0)}%</span>
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </Card>
-              )}
-
-              {/* Insights */}
-              {result?.insights && result.insights.length > 0 && (
-                <Card delay={0.27} className="border-[var(--color-accent-gold)]/30 bg-[var(--color-accent-gold)]/5">
-                  <div className="flex items-start gap-3">
-                    <div className="flex-shrink-0 text-lg">🧠</div>
-                    <div className="flex-1">
-                      <p className="section-label mb-2 text-[var(--color-accent-gold)]">Model Insights</p>
-                      <ul className="space-y-1">
-                        {result.insights.map((insight, idx) => (
-                          <li key={idx} className="text-sm text-whitePrimary">• {insight}</li>
-                        ))}
-                      </ul>
-                    </div>
-                  </div>
-                </Card>
-              )}
-
-              {/* Divergence */}
-              {result?.divergence && result.divergence.diff > 2 && (
-                <Card delay={0.275} className="border-accentRed/30 bg-accentRed/5">
-                  <div className="flex items-start gap-3">
-                    <div className="flex-shrink-0 text-lg">⚠️</div>
-                    <div className="flex-1">
-                      <p className="section-label mb-2 text-accentRed">Performance Divergence</p>
-                      <p className="text-sm text-text-secondary">
-                        Career: P{result.performanceBreakdown?.career?.toFixed(1) || "N/A"} vs Recent: P{result.performanceBreakdown?.recent?.toFixed(1) || "N/A"}
-                      </p>
-                      <p className="mt-1 text-xs text-accentRed">{result.divergence.message}</p>
-                    </div>
                   </div>
                 </Card>
               )}
@@ -664,14 +585,14 @@ const AIPage = () => {
               <Card delay={0.32}>
                 <div className="mb-3 flex items-center gap-2 text-[var(--color-accent-gold)]">
                   <Lightbulb className="h-4 w-4" />
-                  <p className="section-label">Why This Prediction?</p>
+                  <p className="section-label">What the model weighs most (overall)</p>
                 </div>
                 {result.topFeatures && result.topFeatures.length > 0 ? (
                   <div className="space-y-3">
                     {result.topFeatures.map((feature, idx) => (
                       <div key={idx} className="rounded-[var(--radius-md)] border border-[var(--color-border-default)] bg-[var(--color-bg-elevated)] p-3">
                         <div className="flex items-start justify-between mb-1">
-                          <p className="text-sm font-semibold text-whitePrimary">{feature.explanation || `Factor ${idx + 1}`}</p>
+                          <p className="text-sm font-semibold text-whitePrimary">{humanizeFeatureName(feature.feature)}</p>
                           <span className="text-xs px-2 py-1 rounded-full bg-accentRed/20 text-accentRed">
                             <span className="font-mono">{(feature.importance * 100).toFixed(1)}%</span>
                           </span>
@@ -688,7 +609,7 @@ const AIPage = () => {
                     ))}
                   </div>
                 ) : (
-                  <p className="text-sm text-text-muted">Feature analysis not available for this prediction.</p>
+                  <p className="text-sm text-text-muted">Feature importance data is not available.</p>
                 )}
               </Card>
 

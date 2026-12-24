@@ -10,12 +10,6 @@ export const roundAverage = (value) => {
   return Number(num.toFixed(1));
 };
 
-export const confidenceToPercent = (value) => {
-  const raw = Number(value || 0);
-  const normalized = raw <= 1 ? raw * 100 : raw;
-  return Math.max(0, Math.min(100, Math.round(normalized)));
-};
-
 export const formatImpact = (impact) => {
   const map = {
     NEGATIVE_IMPACT: "Starting further back reduces avg finish",

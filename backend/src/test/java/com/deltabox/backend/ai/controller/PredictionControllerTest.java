@@ -55,15 +55,10 @@ public class PredictionControllerTest {
 
         PredictionResponseDTO mockResponse = new PredictionResponseDTO();
         mockResponse.setPredictedPosition(3);
-        mockResponse.setConfidence(0.85);
-        mockResponse.setConfidenceLabel("HIGH");
         mockResponse.setRfPrediction(2.8);
         mockResponse.setXgbPrediction(3.2);
         mockResponse.setModelAgreement(true);
         mockResponse.setPredictedRange("P1-P5");
-        mockResponse.setTrend("IMPROVING");
-        mockResponse.setFinalInsight("Strong performance expected");
-        mockResponse.setInsights(List.of("Strong performance expected"));
         mockResponse.setTopFeatures(List.of(Map.of("feature", "grid_position", "importance", 0.9)));
 
         when(predictionService.predictRaceOutcome(any(PredictionRequestDTO.class)))
@@ -77,14 +72,10 @@ public class PredictionControllerTest {
                 .andExpect(jsonPath("$.success").value(true))
                 .andExpect(jsonPath("$.message").value("Prediction successful"))
                 .andExpect(jsonPath("$.data.predictedPosition").value(3))
-                .andExpect(jsonPath("$.data.confidence").value(0.85))
-                .andExpect(jsonPath("$.data.confidenceLabel").value("HIGH"))
                 .andExpect(jsonPath("$.data.rfPrediction").value(2.8))
                 .andExpect(jsonPath("$.data.xgbPrediction").value(3.2))
                 .andExpect(jsonPath("$.data.modelAgreement").value(true))
                 .andExpect(jsonPath("$.data.predictedRange").value("P1-P5"))
-                .andExpect(jsonPath("$.data.trend").value("IMPROVING"))
-                .andExpect(jsonPath("$.data.insights").isArray())
                 .andExpect(jsonPath("$.data.topFeatures").isArray());
     }
 
@@ -141,24 +132,20 @@ public class PredictionControllerTest {
     }
 
     @Test
-    void predict_ModelDisagreement_DivergingPredictions_ReturnsLowConfidence() throws Exception {
+    void predict_ModelDisagreement_DivergingPredictions_ReturnsModelAgreementFalse() throws Exception {
         // Arrange
         PredictionRequestDTO request = new PredictionRequestDTO();
         request.setDriverId(1L);
         request.setRaceId(1L);
         request.setGridPosition(10);
 
-        // Mock response indicating model disagreement (low confidence)
+        // Mock response indicating model disagreement
         PredictionResponseDTO mockResponse = new PredictionResponseDTO();
         mockResponse.setPredictedPosition(8);
-        mockResponse.setConfidence(0.35);
-        mockResponse.setConfidenceLabel("LOW");
         mockResponse.setRfPrediction(5.0);
         mockResponse.setXgbPrediction(11.0);
         mockResponse.setModelAgreement(false);
         mockResponse.setPredictedRange("P5-P12");
-        mockResponse.setTrend("STABLE");
-        mockResponse.setInsights(List.of("Models disagree on prediction", "High uncertainty"));
         mockResponse.setTopFeatures(List.of(
                 Map.of("feature", "grid_position", "importance", 0.7),
                 Map.of("feature", "driver_form", "importance", 0.6)
@@ -173,11 +160,9 @@ public class PredictionControllerTest {
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success").value(true))
-                .andExpect(jsonPath("$.data.confidence").value(0.35))
-                .andExpect(jsonPath("$.data.confidenceLabel").value("LOW"))
                 .andExpect(jsonPath("$.data.modelAgreement").value(false))
-                .andExpect(jsonPath("$.data.insights[0]").value("Models disagree on prediction"))
-                .andExpect(jsonPath("$.data.insights[1]").value("High uncertainty"));
+                .andExpect(jsonPath("$.data.rfPrediction").value(5.0))
+                .andExpect(jsonPath("$.data.xgbPrediction").value(11.0));
     }
 
     @Test
@@ -191,14 +176,11 @@ public class PredictionControllerTest {
         // Mock response with graceful degradation
         PredictionResponseDTO mockResponse = new PredictionResponseDTO();
         mockResponse.setPredictedPosition(14);
-        mockResponse.setConfidence(0.55);
-        mockResponse.setConfidenceLabel("MEDIUM");
         mockResponse.setRfPrediction(13.5);
         mockResponse.setXgbPrediction(14.5);
         mockResponse.setModelAgreement(true);
         mockResponse.setPredictedRange("P10-P18");
-        mockResponse.setTrend("STABLE");
-        mockResponse.setInsights(List.of("Limited historical data available", "Prediction based on grid position only"));
+        mockResponse.setInsufficientData(true);
         mockResponse.setTopFeatures(List.of(Map.of("feature", "grid_position", "importance", 0.95)));
 
         when(predictionService.predictRaceOutcome(any(PredictionRequestDTO.class)))
@@ -210,11 +192,8 @@ public class PredictionControllerTest {
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success").value(true))
-                .andExpect(jsonPath("$.data.confidence").value(0.55))
-                .andExpect(jsonPath("$.data.confidenceLabel").value("MEDIUM"))
                 .andExpect(jsonPath("$.data.predictedRange").value("P10-P18"))
-                .andExpect(jsonPath("$.data.insights[0]").value("Limited historical data available"))
-                .andExpect(jsonPath("$.data.insights[1]").value("Prediction based on grid position only"));
+                .andExpect(jsonPath("$.data.insufficientData").value(true));
     }
 
     @Test

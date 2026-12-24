@@ -184,6 +184,9 @@ class _FakeV3Model:
         return [self.value]
 
 
+_FAKE_RF_IMPORTANCES = [0.30, 0.05, 0.05, 0.15, 0.05, 0.05, 0.05, 0.10, 0.10, 0.05, 0.05]
+
+
 def _fake_features():
     return {
         "career_avg_finish": 5.0,
@@ -203,7 +206,9 @@ def _fake_features():
 def _stub_v3_prediction(monkeypatch, module, rf_value, xgb_value=5.0,
                          q80=2.3, validated_coverage=0.81, residual_pmf=None):
     monkeypatch.setattr(module, "_run_v3_db_work", lambda _work: _fake_features())
-    monkeypatch.setitem(module.models, "rf_v3", _FakeV3Model(rf_value))
+    monkeypatch.setitem(
+        module.models, "rf_v3", _FakeV3Model(rf_value, list(_FAKE_RF_IMPORTANCES))
+    )
     monkeypatch.setitem(module.models, "xgb_v3", _FakeV3Model(xgb_value))
     monkeypatch.setattr(
         module,
@@ -258,6 +263,53 @@ def test_v3_predicted_range_clamps_to_valid_positions(monkeypatch):
     assert high_response.status_code == 200
     assert high_response.json["interval"]["low"] >= 1
     assert high_response.json["interval"]["high"] <= 22
+
+
+def test_v3_predict_response_has_exact_key_set(monkeypatch):
+    module = _load_app(monkeypatch)
+    _stub_v3_prediction(monkeypatch, module, rf_value=5.6)
+
+    response = module.app.test_client().post(
+        "/v3/predict",
+        json={"driver_code": "HAM", "season": 2026, "round": 5, "grid_position": 5},
+    )
+
+    assert response.status_code == 200
+    body = response.json
+    assert set(body.keys()) == {
+        "rf_prediction",
+        "xgb_prediction",
+        "predicted_range",
+        "interval",
+        "probability_distribution",
+        "features",
+        "insufficient_data",
+        "model_version",
+        "performance_breakdown",
+        "top_features",
+        "top_features_scope",
+    }
+    assert set(body["performance_breakdown"].keys()) == {"career", "season", "recent"}
+
+
+def test_v3_top_features_come_from_served_rf_model(monkeypatch):
+    module = _load_app(monkeypatch)
+    _stub_v3_prediction(monkeypatch, module, rf_value=5.6)
+
+    response = module.app.test_client().post(
+        "/v3/predict",
+        json={"driver_code": "HAM", "season": 2026, "round": 5, "grid_position": 5},
+    )
+
+    assert response.status_code == 200
+    body = response.json
+    assert body["top_features_scope"] == "global"
+    assert len(body["top_features"]) == 5
+    assert all(set(item.keys()) == {"feature", "importance"} for item in body["top_features"])
+    importances = [item["importance"] for item in body["top_features"]]
+    assert importances == sorted(importances, reverse=True)
+    assert body["top_features"][0]["feature"] == "career_avg_finish"
+    assert sum(_FAKE_RF_IMPORTANCES) == pytest.approx(1.0)
 
 
 def test_v3_predict_unavailable_when_interval_missing(monkeypatch):

@@ -57,28 +57,18 @@ public class PredictionServiceImpl implements PredictionService {
         double rfClamped = Math.max(1.0, Math.min(22.0, mlResponse.getRfPrediction()));
         double xgbClamped = Math.max(1.0, Math.min(22.0, mlResponse.getXgbPrediction()));
         response.setPredictedPosition(Math.round(rfClamped));
-        response.setConfidence(mlResponse.getConfidence());
-        response.setConfidenceLabel(mlResponse.getConfidenceLabel());
         response.setRfPrediction(rfClamped);
         response.setXgbPrediction(xgbClamped);
         response.setModelAgreement(Math.abs(mlResponse.getRfPrediction() - mlResponse.getXgbPrediction()) <= 2.0);
         response.setPredictedRange(mlResponse.getPredictedRange());
-        response.setTrend(mlResponse.getTrend());
-        response.setFinalInsight(mlResponse.getFinalInsight());
-        response.setInsights(mlResponse.getInsights());
         response.setTopFeatures(mlResponse.getTopFeatures());
         response.setProbabilityDistribution(mlResponse.getProbabilityDistribution());
-        response.setUncertaintyFactors(mlResponse.getUncertaintyFactors());
         response.setPerformanceBreakdown(mlResponse.getPerformanceBreakdown());
-        response.setAppliedWeights(mlResponse.getAppliedWeights());
-        response.setDivergence(mlResponse.getDivergence());
-        response.setConfidenceReason(mlResponse.getConfidenceReason());
-        response.setSimulationImpact(mlResponse.getSimulationImpact());
         response.setInsufficientData(insufficientData);
         response.setIntervalCoverage(mlResponse.getIntervalCoverage());
 
-        log.info("Prediction complete: position={}, confidence={}, rf={}, xgb={}, insufficientData={}",
-                 response.getPredictedPosition(), response.getConfidence(),
+        log.info("Prediction complete: position={}, rf={}, xgb={}, insufficientData={}",
+                 response.getPredictedPosition(),
                  response.getRfPrediction(), response.getXgbPrediction(),
                  response.isInsufficientData());
 

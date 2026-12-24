@@ -178,26 +178,12 @@ public class MLClientService {
 
     private DriverIntelligenceResponse mapToIntelligenceResponse(JsonNode json) {
         DriverIntelligenceResponse response = new DriverIntelligenceResponse();
-        
+
         response.setDriverId(json.path("driver_id").asLong());
         response.setRfPrediction(json.path("rf_prediction").asDouble());
         response.setXgbPrediction(json.path("xgb_prediction").asDouble());
-        response.setConfidence(json.path("confidence").asDouble());
-        response.setConfidenceLabel(json.path("confidence_label").asText());
-        response.setSimulationImpact(json.path("simulation_impact").asText());
-        response.setFinalInsight(json.path("final_insight").asText());
         response.setPredictedRange(json.has("predicted_range") ? json.path("predicted_range").asText() : null);
-        response.setTrend(json.has("trend") ? json.path("trend").asText() : null);
-        
-        // Map uncertainty factors
-        if (json.has("uncertainty_factors") && json.get("uncertainty_factors").isArray()) {
-            List<String> uncertaintyFactors = new java.util.ArrayList<>();
-            for (JsonNode factor : json.get("uncertainty_factors")) {
-                uncertaintyFactors.add(factor.asText());
-            }
-            response.setUncertaintyFactors(uncertaintyFactors);
-        }
-        
+
         // Map probability distribution
         if (json.has("probability_distribution") && json.get("probability_distribution").isArray()) {
             List<Map<String, Object>> probDist = new java.util.ArrayList<>();
@@ -220,44 +206,6 @@ public class MLClientService {
             response.setPerformanceBreakdown(perfBreakdown);
         }
         
-        // Map applied weights
-        if (json.has("applied_weights") && json.get("applied_weights").isObject()) {
-            JsonNode weights = json.get("applied_weights");
-            Map<String, Double> appliedWeights = new LinkedHashMap<>();
-            weights.fields().forEachRemaining(entry -> {
-                appliedWeights.put(entry.getKey(), entry.getValue().asDouble());
-            });
-            response.setAppliedWeights(appliedWeights);
-        }
-        
-        // Map insights
-        if (json.has("insights") && json.get("insights").isArray()) {
-            List<String> insights = new java.util.ArrayList<>();
-            for (JsonNode insight : json.get("insights")) {
-                insights.add(insight.asText());
-            }
-            response.setInsights(insights);
-        }
-        
-        // Map divergence
-        if (json.has("divergence") && json.get("divergence").isObject()) {
-            JsonNode divergence = json.get("divergence");
-            Map<String, Object> divergenceMap = new LinkedHashMap<>();
-            divergence.fields().forEachRemaining(entry -> {
-                if (entry.getValue().isDouble() || entry.getValue().isInt()) {
-                    divergenceMap.put(entry.getKey(), entry.getValue().asDouble());
-                } else {
-                    divergenceMap.put(entry.getKey(), entry.getValue().asText());
-                }
-            });
-            response.setDivergence(divergenceMap);
-        }
-        
-        // Map confidence reason
-        if (json.has("confidence_reason") && json.get("confidence_reason").isTextual()) {
-            response.setConfidenceReason(json.get("confidence_reason").asText());
-        }
-
         // Map validated interval coverage
         if (json.has("interval") && json.get("interval").isObject()) {
             JsonNode interval = json.get("interval");
@@ -273,7 +221,6 @@ public class MLClientService {
                 Map<String, Object> featureMap = new LinkedHashMap<>();
                 featureMap.put("feature", feature.path("feature").asText());
                 featureMap.put("importance", feature.path("importance").asDouble());
-                featureMap.put("explanation", feature.path("explanation").asText());
                 topFeatures.add(featureMap);
             }
             response.setTopFeatures(topFeatures);

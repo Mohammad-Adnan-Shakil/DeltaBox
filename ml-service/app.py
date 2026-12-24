@@ -10,7 +10,7 @@ import json
 import hmac
 import logging
 import pandas as pd
-from typing import Dict, Any, List, Optional
+from typing import Dict, List
 from flask import Flask, request, jsonify
 from flask_cors import CORS
 import psycopg2
@@ -183,24 +183,6 @@ def _run_v3_db_work(work):
             return result
 
 
-def _v3_feature_explanation(name, value):
-    if not value:
-        return f"{name}: Insufficient data"
-    if name == "grid_position":
-        return f"Grid position: Starting from P{int(value)}"
-    if name.endswith("_avg_finish"):
-        return f"{name}: Average finish P{float(value):.1f}"
-    if name == "career_race_count":
-        return f"Career races before target: {int(value)}"
-    if name.endswith("_wins"):
-        return f"{name}: {int(value)}"
-    if name == "career_poles":
-        return f"Career poles: {int(value)}"
-    if name == "circuit_appearances":
-        return f"Circuit appearances: {int(value)}"
-    return f"{name}: {value}"
-
-
 def _run_v3_prediction(features):
     feature_values = pd.DataFrame(
         [[features[name] for name in FEATURE_NAMES]],
@@ -211,50 +193,24 @@ def _run_v3_prediction(features):
     rf_prediction = max(1.0, min(22.0, rf_prediction))
     xgb_prediction = max(1.0, min(22.0, xgb_prediction))
 
-    importances = getattr(models["xgb_v3"], "feature_importances_", [])
+    importances = getattr(models["rf_v3"], "feature_importances_", [])
     ranked = sorted(
         zip(FEATURE_NAMES, importances),
         key=lambda item: item[1],
         reverse=True,
     )
     top_features = [
-        {
-            "feature": name,
-            "importance": round(float(importance), 4),
-            "explanation": _v3_feature_explanation(name, features[name]),
-        }
-        for name, importance in ranked[:3]
+        {"feature": name, "importance": round(float(importance), 4)}
+        for name, importance in ranked[:5]
     ]
 
     career_avg = float(features["career_avg_finish"])
     season_avg = float(features["season_avg_finish"])
     recent_avg = float(features["recent_5_avg"])
-    trend = calculate_trend(recent_avg, season_avg)
-    consistency = 70
-    disagreement = abs(rf_prediction - xgb_prediction)
-    if disagreement <= 1:
-        confidence, confidence_label = 0.85, "HIGH"
-    elif disagreement <= 3:
-        confidence, confidence_label = 0.65, "MEDIUM"
-    elif disagreement <= 5:
-        confidence, confidence_label = 0.40, "LOW"
-    else:
-        confidence, confidence_label = 0.20, "VERY LOW"
-    avg_finish = compute_weighted_finish(
-        career_avg, season_avg, recent_avg, trend, consistency
-    )
-    impact = simulate_impact(rf_prediction, avg_finish)
     q80 = interval_v3["q80"]
     interval_low = max(1, round(rf_prediction - q80))
     interval_high = min(22, round(rf_prediction + q80))
     predicted_range = f"P{interval_low}–P{interval_high}"
-    insights = get_final_insights(
-        get_dynamic_weights(trend, consistency),
-        trend,
-        career_avg,
-        season_avg,
-        recent_avg,
-    )
     return {
         "rf_prediction": rf_prediction,
         "xgb_prediction": xgb_prediction,
@@ -263,11 +219,8 @@ def _run_v3_prediction(features):
             for name in FEATURE_NAMES
             if name != "grid_position"
         ),
-        "confidence": confidence,
-        "confidence_label": confidence_label,
-        "simulation_impact": impact,
-        "final_insight": insights[0] if insights else "",
         "top_features": top_features,
+        "top_features_scope": "global",
         "predicted_range": predicted_range,
         "interval": {
             "low": interval_low,
@@ -279,181 +232,14 @@ def _run_v3_prediction(features):
         "probability_distribution": calculate_probability_distribution_from_residuals(
             rf_prediction, interval_v3["residual_pmf"]
         ),
-        "trend": trend,
-        "uncertainty_factors": calculate_uncertainty_factors(
-            confidence * 100, trend, 3.0, impact
-        ),
         "performance_breakdown": {
             "career": career_avg,
             "season": season_avg,
             "recent": recent_avg,
-            "weighted": avg_finish,
         },
-        "applied_weights": get_dynamic_weights(trend, consistency),
-        "insights": insights,
-        "divergence": get_divergence(career_avg, recent_avg),
-        "confidence_reason": generate_confidence_reason(
-            career_avg, season_avg, recent_avg, confidence * 100
-        ),
         "features": features,
         "model_version": "v3",
     }
-
-
-def simulate_impact(predicted: float, avg_last5: float) -> str:
-    """Determine if prediction is positive, negative, or neutral compared to average"""
-    if predicted < avg_last5:
-        return "positive"
-    if predicted > avg_last5:
-        return "negative"
-    return "neutral"
-
-
-def calculate_trend(recent_avg_finish: float, season_avg_finish: float) -> str:
-    """Calculate trend based on recent vs season performance"""
-    if recent_avg_finish < season_avg_finish - 1:
-        return "IMPROVING"
-    elif recent_avg_finish > season_avg_finish + 1:
-        return "DECLINING"
-    else:
-        return "STABLE"
-
-
-def get_dynamic_weights(trend: str, consistency: float) -> Dict[str, float]:
-    """Calculate dynamic weights based on trend and consistency"""
-    # High consistency + stable trend → trust career more
-    if consistency > 90 and trend == "STABLE":
-        return {"career": 0.30, "season": 0.45, "recent": 0.25}
-    
-    # Declining performance → recent matters more
-    if trend == "DECLINING":
-        return {"career": 0.15, "season": 0.40, "recent": 0.45}
-    
-    # Improving trend → lean into recent performance
-    if trend == "IMPROVING":
-        return {"career": 0.15, "season": 0.35, "recent": 0.50}
-    
-    # Default balanced case
-    return {"career": 0.20, "season": 0.50, "recent": 0.30}
-
-
-def compute_weighted_finish(career_avg: float, season_avg: float, recent_avg: float, 
-                            trend: str, consistency: float) -> float:
-    """Compute weighted average finish using dynamic multi-timescale model"""
-    weights = get_dynamic_weights(trend, consistency)
-    return (
-        weights["career"] * career_avg +
-        weights["season"] * season_avg +
-        weights["recent"] * recent_avg
-    )
-
-
-def generate_advanced_insight(weights: Dict[str, float], trend: str, 
-                              career_avg: float, season_avg: float, recent_avg: float) -> str:
-    """Generate advanced insight with contextual reasoning"""
-    parts = []
-    
-    max_weight = max(weights["career"], weights["season"], weights["recent"])
-    
-    # Dominant factor
-    if max_weight == weights["season"]:
-        parts.append("Current season performance is the primary driver of this prediction")
-    elif max_weight == weights["recent"]:
-        if trend == "DECLINING":
-            parts.append("Recent performance decline is heavily influencing the prediction")
-        elif trend == "IMPROVING":
-            parts.append("Recent improvement is boosting expected performance")
-        else:
-            parts.append("Recent performance trends are shaping the prediction")
-    else:
-        parts.append("Strong long-term consistency is stabilizing the prediction")
-    
-    # Add supporting context
-    if abs(career_avg - recent_avg) < 1:
-        parts.append("performance across timeframes is well aligned")
-    else:
-        parts.append("there is variation between long-term and recent performance")
-    
-    return ", ".join(parts) + "."
-
-
-def generate_divergence_insight(career_avg: float, recent_avg: float) -> Optional[str]:
-    """Generate insight based on divergence between career and recent performance"""
-    diff = abs(career_avg - recent_avg)
-    
-    if diff > 3:
-        return "High variance between long-term and recent performance reduces prediction reliability."
-    
-    if diff > 1.5:
-        return "Moderate variation between career and recent performance detected."
-    
-    return None
-
-
-def generate_confidence_reason(career_avg: float, season_avg: float, 
-                               recent_avg: float, confidence: float) -> str:
-    """Generate dynamic confidence reason based on data differences"""
-    reasons = []
-    
-    diff_cr = abs(career_avg - recent_avg)
-    diff_sr = abs(season_avg - recent_avg)
-    
-    if diff_cr > 2:
-        reasons.append("high variance between long-term and recent performance")
-    
-    if diff_sr > 1.5:
-        reasons.append("recent form deviates from current season trends")
-    
-    if confidence < 15:
-        reasons.append("overall prediction uncertainty is extremely high")
-    
-    return ", ".join(reasons) if reasons else "prediction uncertainty due to performance variability"
-
-
-def get_divergence(career_avg: float, recent_avg: float) -> Dict[str, Any]:
-    """Calculate divergence between career and recent performance"""
-    diff = abs(career_avg - recent_avg)
-    
-    return {
-        "diff": diff,
-        "message": "High divergence detected" if diff > 2 else "Performance is relatively stable"
-    }
-
-
-def get_final_insights(weights: Dict[str, float], trend: str, 
-                       career_avg: float, season_avg: float, recent_avg: float) -> List[str]:
-    """Combine all insights into a list"""
-    main_insight = generate_advanced_insight(weights, trend, career_avg, season_avg, recent_avg)
-    divergence_insight = generate_divergence_insight(career_avg, recent_avg)
-    
-    insights = [main_insight]
-    if divergence_insight:
-        insights.append(divergence_insight)
-    
-    return insights
-
-
-def calculate_uncertainty_factors(confidence: float, trend: str, 
-                                  std_last5: float, simulation_impact: str) -> List[str]:
-    """Calculate factors contributing to low confidence"""
-    factors = []
-    
-    if confidence < 30:
-        factors.append("Low confidence due to limited data or inconsistent performance")
-    
-    if trend == "DECLINING":
-        factors.append("Declining recent performance trend")
-    
-    if std_last5 > 3:
-        factors.append("High performance variance (unstable results)")
-    
-    if simulation_impact == "negative":
-        factors.append("Projected performance drop in simulation")
-    
-    if confidence < 15:
-        factors.append("Outcome variance is very high")
-    
-    return factors if factors else ["Prediction based on stable performance data"]
 
 
 def calculate_probability_distribution_from_residuals(
