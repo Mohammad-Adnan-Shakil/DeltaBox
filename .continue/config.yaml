@@ -1,8 +1,0 @@
-models:
-  - title: Qwen
-    provider: ollama
-    model: qwen
-
-  - title: DeepSeek Coder
-    provider: ollama
-    model: deepseek-coder

@@ -16,6 +16,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -162,6 +163,7 @@ public class SyncService {
         }
     }
 
+    @Transactional
     public List<Race> syncRaces() {
         try {
             // Force sync drivers to get current championship points
@@ -178,29 +180,12 @@ public class SyncService {
             log.info("Syncing fresh races data");
             List<RaceDTO> calendar = f1ApiClient.fetchRaces();
             List<RaceResultDTO> results = f1ApiClient.fetchRaceResults();
-            log.info("=================================");
-log.info("RESULT COUNT = {}", results.size());
-
-results.stream()
-       .limit(10)
-       .forEach(r ->
-           log.info(
-               "ROUND={} DRIVER={} POS={}",
-               r.getRound(),
-               r.getDriverCode(),
-               r.getPosition()
-           )
-       );
-
-log.info("=================================");
 
             log.info("Fetched {} races from F1 API", calendar.size());
             log.info("Fetched {} race results from F1 API", results.size());
 
             Map<Integer, List<RaceResultDTO>> resultsByRound = results.stream()
                     .collect(Collectors.groupingBy(RaceResultDTO::getRound));
-
-            log.info("Race results grouped by round: {}", resultsByRound.keySet());
 
             Map<String, Driver> driversByCode = new HashMap<>();
             for (Driver driver : driverRepository.findAll()) {
@@ -210,24 +195,38 @@ log.info("=================================");
             }
 
             List<Race> rowsToPersist = new ArrayList<>();
-
+            java.util.Set<Integer> roundsInCalendar = new java.util.HashSet<>();
             LocalDate today = LocalDate.now();
+
             for (RaceDTO raceDto : calendar) {
+                Integer round = raceDto.getRound();
+                roundsInCalendar.add(round);
+
+                List<Race> existingForRound = raceRepository.findBySeasonAndRound(CURRENT_SEASON, round);
+                Race scheduleRow = existingForRound.stream()
+                        .filter(r -> r.getDriverId() == null)
+                        .findFirst()
+                        .orElse(null);
+                Map<Long, Race> existingResultsByDriver = existingForRound.stream()
+                        .filter(r -> r.getDriverId() != null)
+                        .collect(Collectors.toMap(Race::getDriverId, Function.identity(), (a, b) -> a));
+
                 LocalDate raceDate = parseDateOrMin(raceDto.getDate());
-                List<RaceResultDTO> completedRows = resultsByRound.getOrDefault(raceDto.getRound(), List.of());
+                List<RaceResultDTO> completedRows = resultsByRound.getOrDefault(round, List.of());
                 boolean completed = !completedRows.isEmpty() && !raceDate.isAfter(today);
 
-                Race scheduleRow = new Race(
-                        null,
-                        raceDto.getRaceName(),
-                        raceDto.getCircuitName(),
-                        raceDto.getLocation(),
-                        raceDto.getCountry(),
-                        raceDto.getDate(),
-                        null
-                );
-                scheduleRow.setSeason(CURRENT_SEASON);
-                scheduleRow.setRound(raceDto.getRound());
+                if (scheduleRow == null) {
+                    scheduleRow = new Race(null, raceDto.getRaceName(), raceDto.getCircuitName(),
+                            raceDto.getLocation(), raceDto.getCountry(), raceDto.getDate(), null);
+                    scheduleRow.setSeason(CURRENT_SEASON);
+                    scheduleRow.setRound(round);
+                } else {
+                    scheduleRow.setRaceName(raceDto.getRaceName());
+                    scheduleRow.setCircuitName(raceDto.getCircuitName());
+                    scheduleRow.setLocation(raceDto.getLocation());
+                    scheduleRow.setCountry(raceDto.getCountry());
+                    scheduleRow.setDate(raceDto.getDate());
+                }
                 scheduleRow.setStatus(completed ? "COMPLETED" : "SCHEDULED");
                 rowsToPersist.add(scheduleRow);
 
@@ -238,26 +237,41 @@ log.info("=================================");
                             continue;
                         }
 
-                        Race resultRow = new Race(
-                                driver.getId(),
-                                result.getRaceName(),
-                                result.getCircuitName(),
-                                result.getLocation(),
-                                result.getCountry(),
-                                result.getDate(),
-                                result.getPosition()
-                        );
-                        resultRow.setSeason(CURRENT_SEASON);
-                        resultRow.setRound(result.getRound());
+                        Race resultRow = existingResultsByDriver.get(driver.getId());
+                        if (resultRow == null) {
+                            resultRow = new Race(driver.getId(), result.getRaceName(), result.getCircuitName(),
+                                    result.getLocation(), result.getCountry(), result.getDate(), result.getPosition());
+                            resultRow.setSeason(CURRENT_SEASON);
+                            resultRow.setRound(round);
+                        } else {
+                            resultRow.setRaceName(result.getRaceName());
+                            resultRow.setCircuitName(result.getCircuitName());
+                            resultRow.setLocation(result.getLocation());
+                            resultRow.setCountry(result.getCountry());
+                            resultRow.setDate(result.getDate());
+                            resultRow.setPosition(result.getPosition());
+                        }
                         resultRow.setStatus("COMPLETED");
                         rowsToPersist.add(resultRow);
                     }
                 }
             }
 
-            // Always save race data to ensure we have the latest schedule
-            raceRepository.deleteAllInBatch();
             List<Race> saved = raceRepository.saveAll(rowsToPersist);
+
+            // Rounds that no longer appear in the API response: drop them, but never
+            // touch rows belonging to another season, and keep anything referenced elsewhere.
+            for (Race existing : raceRepository.findBySeason(CURRENT_SEASON)) {
+                if (existing.getRound() != null && !roundsInCalendar.contains(existing.getRound())) {
+                    if (isReferencedElsewhere(existing)) {
+                        log.warn("Keeping race id={} season={} round={}: still referenced elsewhere",
+                                existing.getId(), existing.getSeason(), existing.getRound());
+                    } else {
+                        raceRepository.delete(existing);
+                    }
+                }
+            }
+
             deduplicateScheduleRows(CURRENT_SEASON);
             updateSyncTime(key);
             return saved.stream()
@@ -269,6 +283,15 @@ log.info("=================================");
             log.error("Error syncing races", e);
             throw e;
         }
+    }
+
+    /**
+     * No table currently stores a foreign key to race.id (historical_result and
+     * historical_qualifying reference historical_race, a separate table). This is an
+     * explicit extension point so a future reference doesn't get silently deleted.
+     */
+    private boolean isReferencedElsewhere(Race race) {
+        return false;
     }
 
     public void deduplicateScheduleRows(int season) {

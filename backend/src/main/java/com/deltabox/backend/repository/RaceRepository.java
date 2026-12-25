@@ -14,7 +14,11 @@ public interface RaceRepository extends JpaRepository<Race, Long> {
     List<Race> findBySeasonAndDriverIdIsNull(Integer season);
 
     List<Race> findByRoundAndDriverIdIsNotNullOrderByPositionAsc(Integer round);
-    
+
+    List<Race> findBySeason(Integer season);
+
+    List<Race> findBySeasonAndRound(Integer season, Integer round);
+
     long countByDriverIdIsNotNull();
-    
-    }
+
+}
