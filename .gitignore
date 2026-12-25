@@ -31,3 +31,8 @@ backend/GROQ_API_KEY*
 *.sln
 *.sw?
 .vercel
+.continue/
+
+# Python
+__pycache__/
+*.pyc

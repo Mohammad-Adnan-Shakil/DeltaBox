@@ -517,12 +517,6 @@ const AIPage = () => {
                 <PredictionDistributionChart data={result.probabilityDistribution} />
               )}
 
-              {/* Predicted Finish (avg) */}
-              <Card delay={0.16}>
-                <p className="section-label">AVG FINISH</p>
-                <p className="font-mono mt-2 text-4xl font-bold">P{roundedAvgFinish}</p>
-              </Card>
-
               {/* Performance Breakdown */}
               {result?.performanceBreakdown && (
                 <Card delay={0.26}>

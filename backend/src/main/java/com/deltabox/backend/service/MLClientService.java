@@ -11,7 +11,6 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.*;
 import org.springframework.stereotype.Service;
-import org.springframework.web.util.UriComponentsBuilder;
 import org.springframework.web.client.HttpStatusCodeException;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestTemplate;
@@ -105,75 +104,6 @@ public class MLClientService {
     public DriverIntelligenceResponse mapToIntelligenceResponse(Map<String, Object> response) {
         JsonNode json = objectMapper.valueToTree(response);
         return mapToIntelligenceResponse(json);
-    }
-
-    /**
-     * Analyze telemetry for two drivers.
-     * Calls GET /telemetry on the ML service.
-     */
-    public Map<String, Object> analyzeTelemetry(int year, String grandPrix, String sessionType, 
-                                                  String driver1, String driver2) {
-        try {
-            // 📋 LOG INCOMING PARAMETERS
-            log.info("📋 MLCLIENT: analyzeTelemetry() called with:");
-            log.info("  year={}, grandPrix='{}', sessionType='{}', driver1='{}', driver2='{}'", 
-                    year, grandPrix, sessionType, driver1, driver2);
-            
-            String url = UriComponentsBuilder.fromHttpUrl(mlServiceUrl + "/telemetry")
-                    .queryParam("year", year)
-                    .queryParam("grand_prix", grandPrix)
-                    .queryParam("session_type", sessionType)
-                    .queryParam("driver1", driver1)
-                    .queryParam("driver2", driver2)
-                    .build()
-                    .encode()
-                    .toUriString();
-            
-            // 🔗 LOG CONSTRUCTED URL (will show URL-encoded parameters)
-            log.info("🔗 MLCLIENT: Constructed URL (note: parameters are URL-encoded in transit)");
-            log.info("  Base URL: {}", mlServiceUrl + "/telemetry");
-            log.info("  Full URL: {}", url);
-            
-            log.info("📤 MLCLIENT: Sending GET request to ML service...");
-            ResponseEntity<Map> response = restTemplate.exchange(
-                url,
-                HttpMethod.GET,
-                null,
-                Map.class
-            );
-            
-            // 📥 LOG RESPONSE STATUS
-            log.info("📥 MLCLIENT: Received response status: {}", response.getStatusCode());
-            
-            if (!response.getStatusCode().is2xxSuccessful()) {
-                log.error("❌ MLCLIENT: ML service returned error: {}", response.getStatusCode());
-                throw new RuntimeException("ML service returned error: " + response.getStatusCode());
-            }
-            
-            Map<String, Object> body = response.getBody();
-            if (body == null) {
-                log.error("❌ MLCLIENT: ML service returned empty response");
-                throw new RuntimeException("ML service returned empty response");
-            }
-            
-            // ✅ LOG SUCCESS
-            int dataPoints = 0;
-            if (body.containsKey("distance")) {
-                Object distanceObj = body.get("distance");
-                if (distanceObj instanceof java.util.List) {
-                    dataPoints = ((java.util.List<?>) distanceObj).size();
-                }
-            }
-            log.info("✅ MLCLIENT: Telemetry retrieved successfully - {} data points", dataPoints);
-            
-            return body;
-            
-        } catch (ResourceAccessException e) {
-            throw new MlServiceUnavailableException("ML service is unavailable", e);
-        } catch (Exception e) {
-            log.error("❌ MLCLIENT: Error calling ML service telemetry endpoint", e);
-            throw new RuntimeException("Failed to analyze telemetry: " + e.getMessage(), e);
-        }
     }
 
     private DriverIntelligenceResponse mapToIntelligenceResponse(JsonNode json) {
