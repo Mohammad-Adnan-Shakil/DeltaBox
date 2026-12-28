@@ -9,7 +9,7 @@ Live: [delta-box.vercel.app](https://delta-box.vercel.app) · Repo: [github.com/
 ## What it does
 
 - **Apex Intelligence** — race finishing-position prediction from a Random Forest model (XGBoost is evaluated alongside as a reference, not served), with an 80% empirical prediction interval and a grid-position what-if that re-runs the real model for alternative starting positions.
-- **Race Engineer** — replay of past sessions race-strategy tool pulling real session state from OpenF1, a rule-based scenario engine (undercut, overcut, pit window, threat assessment, safety car contingency, championship impact), plus a Groq-powered (`llama-3.1-8b-instant`) chat for strategy questions.
+- **Race Engineer** — race-strategy tool that replays past sessions using real session data from OpenF1, a rule-based scenario engine (undercut, overcut, pit window, threat assessment, safety car contingency, championship impact), plus a Groq-powered (`llama-3.1-8b-instant`) chat for strategy questions.
 - **Delta Analyst** — lap-by-lap telemetry comparison between two drivers (speed, throttle, brake), sourced from OpenF1.
 - **Live standings, race calendar, and driver pages** — synced daily from Jolpica (Ergast-compatible).
 - **Auth and activity history** — custom JWT + RBAC with refresh tokens, and per-user activity history across the three features above.
@@ -48,7 +48,7 @@ Training data is restricted to 2020+ classified finishers, with a time-based spl
 
 Blending RF and XGBoost performs worse than Random Forest alone on both years, which is why the blend isn't served.
 
-On podium (top-3) prediction the model is no better than starting grid order; its gain is in mid-field positions.
+On podium (top-3) prediction the model is slightly worse than simply taking the starting grid order (precision 72.2% vs 77.8% in 2025, 72.5% vs 74.5% in 2026). Its advantage over the grid baseline is in overall finishing-position error, not in picking the podium.
 
 Latency, measured locally (not production): ~23 ms p50 end to end, of which ~12 ms is model inference and ~7 ms is the feature queries.
 
