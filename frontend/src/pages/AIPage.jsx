@@ -107,7 +107,7 @@ const EmptyPredictionState = () => (
       </svg>
       <p className="font-display font-bold text-3xl uppercase tracking-widest text-text-secondary">Configure prediction to begin</p>
       <p className="mt-2 max-w-md text-sm text-text-muted">
-        Select a driver and race from the panel, then run XGBoost/Random Forest intelligence to get a validated prediction interval and what-if simulations.
+        Select a driver and race from the panel, then run the Random Forest model to get a validated prediction interval and what-if simulations (XGBoost shown alongside as a reference comparison).
       </p>
     </motion.div>
   </Card>

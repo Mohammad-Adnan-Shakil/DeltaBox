@@ -137,7 +137,7 @@ const Hero = () => {
             {...staggerItem(0.4)}
             className="mx-auto mt-6 max-w-2xl text-base leading-relaxed text-[var(--color-text-secondary)] sm:text-lg"
           >
-            Predict race outcomes with machine learning. Analyze telemetry, compare drivers, and simulate what-if scenarios — powered by XGBoost and Random Forest models trained on real F1 data.
+            Predict race outcomes with machine learning. Analyze telemetry, compare drivers, and simulate what-if scenarios — powered by a Random Forest model trained on real F1 data.
           </motion.p>
 
           <motion.div
