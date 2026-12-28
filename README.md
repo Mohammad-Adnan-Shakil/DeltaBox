@@ -9,9 +9,9 @@ Live: [delta-box.vercel.app](https://delta-box.vercel.app) · Repo: [github.com/
 ## What it does
 
 - **Apex Intelligence** — race finishing-position prediction from a Random Forest model (XGBoost is evaluated alongside as a reference, not served), with an 80% empirical prediction interval and a grid-position what-if that re-runs the real model for alternative starting positions.
-- **Race Engineer** — live or replay race-strategy tool pulling real session state from OpenF1, a rule-based scenario engine (undercut, overcut, pit window, threat assessment, safety car contingency, championship impact), plus a Groq-powered (`llama-3.1-8b-instant`) chat for strategy questions.
+- **Race Engineer** — replay of past sessions race-strategy tool pulling real session state from OpenF1, a rule-based scenario engine (undercut, overcut, pit window, threat assessment, safety car contingency, championship impact), plus a Groq-powered (`llama-3.1-8b-instant`) chat for strategy questions.
 - **Delta Analyst** — lap-by-lap telemetry comparison between two drivers (speed, throttle, brake), sourced from OpenF1.
-- **Live standings, race calendar, and driver pages** — synced daily from Jolpica (Ergast-compatible), backed by a historical archive going back to 1950.
+- **Live standings, race calendar, and driver pages** — synced daily from Jolpica (Ergast-compatible).
 - **Auth and activity history** — custom JWT + RBAC with refresh tokens, and per-user activity history across the three features above.
 
 ---
@@ -37,7 +37,7 @@ Three independently deployed services: the React frontend on Vercel, the Spring 
 
 The served model is a Random Forest regressor predicting finishing position. XGBoost is trained and evaluated alongside it as a reference, not served. Both use 11 point-in-time features (career and recent-form averages, circuit history, grid position, team-at-circuit history, career race count) computed directly in SQL from the database by one shared Python module used for both training and serving, so the features a model sees in training are exactly what it sees at inference time (parity-tested).
 
-Training data is restricted to 2020+ classified finishers, with a time-based split (not a random split) so evaluation never trains on future races relative to the test set. Extending the training window further back (2010+, 2014+, 2018+, 2022+) was tested and did not improve MAE — it stayed in the ~2.35–2.37 range regardless of how much older data was added.
+Training data is restricted to 2020+ classified finishers, with a time-based split (not a random split) so evaluation never trains on future races relative to the test set. Extending the training window further back (2010+, 2014+, 2018+, 2020+, 2022+) was tested and did not improve MAE — it stayed in the ~2.35–2.37 range regardless of how much older data was added.
 
 | Model | 2025 held-out MAE | 2025 held-out R² | 2026 MAE | 2026 R² |
 |---|---|---|---|---|
@@ -48,6 +48,8 @@ Training data is restricted to 2020+ classified finishers, with a time-based spl
 
 Blending RF and XGBoost performs worse than Random Forest alone on both years, which is why the blend isn't served.
 
+On podium (top-3) prediction the model is no better than starting grid order; its gain is in mid-field positions.
+
 Latency, measured locally (not production): ~23 ms p50 end to end, of which ~12 ms is model inference and ~7 ms is the feature queries.
 
 ---
@@ -56,7 +58,7 @@ Latency, measured locally (not production): ~23 ms p50 end to end, of which ~12 
 
 Predictions ship with an 80% empirical prediction interval built from held-out residuals (q80 = 3.75 positions), plus a full finishing-position distribution derived from the residual PMF rather than just a point estimate. Coverage was validated against the actual 2026 season: 88.18% of results landed inside the interval.
 
-RF/XGBoost disagreement was tested as a possible per-prediction confidence signal — the hypothesis that races where the two models disagree more are races where either is more likely to be wrong. Measured on the 2025 held-out set, the Spearman correlation between disagreement and actual error was 0.009: no usable relationship, so it was dropped rather than shipped as a confidence indicator.
+RF/XGBoost disagreement was tested as a possible per-prediction confidence signal — the hypothesis that races where the two models disagree more are races where either is more likely to be wrong. Measured on the 2025 held-out set, the Spearman correlation between disagreement and actual error was 0.009: no usable relationship, so it was dropped rather than shipped as a confidence indicator. The same check on 2026 gave 0.087 (p = 0.14).
 
 ---
 
@@ -73,18 +75,18 @@ RF/XGBoost disagreement was tested as a possible per-prediction confidence signa
 
 ## Engineering highlights
 
-- **Training/serving skew.** Feature computation used to live in two places — the offline training script and the Flask service — and they could silently drift apart. Moved both onto one shared Python module that builds the 11 features from SQL, so training and serving are now parity-tested against the same code path instead of two implementations that happened to agree.
-- **A silent ingestion truncation.** Jolpica (the Ergast-compatible data source) paginates at 100 rows per page. Ingestion that didn't paginate past the first page silently truncated every season's results to 100 rows — no error, just an incomplete historical archive.
+- **Training/serving skew.** Live predictions were computed from features built in Java in the Spring Boot backend, while the model was trained on features built in Python, and the Java side had drifted (including hardcoded values). Feature computation now lives in one Python module in the ML service, used by both training and serving, with a parity test; the backend sends only driver, season, round and grid position.
+- **A silent ingestion truncation.** Jolpica (the Ergast-compatible data source) paginates at 100 rows per page. Ingestion that didn't paginate past the first page silently truncated every season's results to 100 rows — no error, just an incomplete historical archive. Fixed by paginating with the API's total/limit fields, per-season transactions, and failing the run loudly instead of reporting success.
 - **A confidence signal that didn't hold up.** RF/XGBoost disagreement looked like a reasonable proxy for prediction confidence. Measured against actual error on the 2025 held-out set, it had a Spearman correlation of 0.009 — effectively none — so it was removed instead of shipped.
 - **A connection-pool leak on error paths.** The ML service's database work wrapper didn't release the pooled connection back on every exit path (including 404-style not-found cases), leaking one connection per miss until the pool was exhausted under sustained traffic. Fixed by routing every return path, success or failure, through the same release.
-- **Race sync replaced delete-and-rebuild with upsert.** The daily sync job used to delete all races for a season and reinsert them, which is unsafe under concurrent reads and discards primary keys. Replaced with an upsert keyed on `(season, round)`.
-- **Rate limiter lock scope and spoofable client IP.** The LLM rate limiter originally read the first entry in `X-Forwarded-For`, which a client can set to anything, letting a request claim a fresh per-IP bucket at will. Fixed to read the right-most entry (the one Render's proxy appends). The lock was also narrowed from one shared lock to a per-client lock, so unrelated clients no longer serialize behind each other's rate-limit checks.
+- **Race sync replaced delete-and-rebuild with upsert.** The race sync deleted the entire race table and reinserted it every run, so every row got a new id and any client holding a race id got a 404 after a sync. It now upserts in one transaction (schedule rows by `(season, round)`, result rows by `(season, round, driver)`), backed by two unique indexes.
+- **Rate limiter lock scope and spoofable client IP.** The LLM rate limiter held its lock for the duration of the LLM call, so one slow request serialized every other request, and it trusted the first `X-Forwarded-For` entry, which a client controls. The lock now covers only the counter update, the right-most `X-Forwarded-For` entry (appended by Render's proxy) is used, and a race in stale-entry eviction was fixed.
 
 ---
 
 ## Known limitations
 
-- Both Render services are on the free tier, so cold starts after idle periods are real and user-visible, despite a keep-alive job.
+- Both Render services are on the free tier, so the first request after idle can take tens of seconds (cold start). A keep-alive job exists but is disabled because it consumed the free-tier instance hours.
 - The latency numbers above are local measurements, not production — production adds a network hop between services plus Render's cold-start variance.
 - The Random Forest model carries a mild pessimistic bias (its predictions skew slightly worse than actual finishing position on average).
 - The what-if simulator's only input is grid position; it doesn't model pit strategy, weather, or tyre choice.
@@ -95,7 +97,7 @@ RF/XGBoost disagreement was tested as a possible per-prediction confidence signa
 
 ## Data
 
-The historical archive (standings, race results, driver pages) is ingested from Jolpica back to 1950. The production database itself holds 2020–2026, which is also the model's training window. A daily sync job runs at 06:00 UTC and upserts races by `(season, round)`.
+Ingestion supports the full archive from 1950 onward. The production database holds 2020–2026 (the model's training window plus the current season); older seasons are loaded only in local development. A daily sync runs at 06:00 UTC.
 
 ---
 
