@@ -21,7 +21,7 @@ services:
       - key: SPRING_DATASOURCE_PASSWORD
         sync: false  # only needed if not embedded in SPRING_DATASOURCE_URL
       - key: ML_SERVICE_URL
-        value: https://deltabox-ml-service.onrender.com
+        value: https://deltabox-1.onrender.com
       - key: ML_SERVICE_TOKEN
         sync: false  # shared secret; must match the ML service's ML_SERVICE_TOKEN
       - key: JWT_SECRET_KEY

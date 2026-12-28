@@ -1,10 +1,10 @@
 import { useEffect, useRef } from "react";
 
 const MODEL_STATS = {
-  // Source: ml-service/models/metrics_v3.json, evaluation A random_forest.
+  // Source: ml-service/models/metrics_v3.json, evaluations.A (2025 held-out).
   rSquared: 0.65,
   mae: 2.37,
-  samples: 1951,
+  samples: 419,
 };
 
 const TelemetryCanvas = ({ className = "" }) => {

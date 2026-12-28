@@ -1,121 +1,135 @@
-# DeltaBox — AI-Powered Formula 1 Intelligence Platform
+# DeltaBox
 
-![Java](https://img.shields.io/badge/Java-21-ED8B00?style=flat-square&logo=openjdk&logoColor=white)
-![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.2.5-6DB33F?style=flat-square&logo=springboot&logoColor=white)
-![React](https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react&logoColor=black)
-![Python](https://img.shields.io/badge/Python-3.11-3776AB?style=flat-square&logo=python&logoColor=white)
-![Flask](https://img.shields.io/badge/Flask-Gunicorn-000000?style=flat-square&logo=flask&logoColor=white)
-![PostgreSQL](https://img.shields.io/badge/Neon%20Postgres-Pooled-4169E1?style=flat-square&logo=postgresql&logoColor=white)
-![XGBoost](https://img.shields.io/badge/XGBoost%20%2B%20RF-Ensemble-FF6600?style=flat-square)
-![JWT](https://img.shields.io/badge/JWT-Auth%20%2B%20Refresh-000000?style=flat-square&logo=jsonwebtokens)
-![Render](https://img.shields.io/badge/Deployed-Render-46E3B7?style=flat-square&logo=render&logoColor=white)
-![Vercel](https://img.shields.io/badge/Deployed-Vercel-000000?style=flat-square&logo=vercel&logoColor=white)
+A Formula 1 data and race-prediction platform: live standings, telemetry comparison, race-strategy tooling, and a machine-learning model for finishing-position predictions.
 
-> DeltaBox is a full-stack F1 intelligence platform — live standings, telemetry comparison, live-data race strategy, and ML-driven race predictions. The Spring Boot backend, the React frontend, and the Python ML engine are three independently deployed services, a deliberate architectural choice with real operational tradeoffs documented below.
-
-🔗 **Live:** [delta-box.vercel.app](https://delta-box.vercel.app) · **Repo:** [github.com/Mohammad-Adnan-Shakil/DeltaBox](https://github.com/Mohammad-Adnan-Shakil/DeltaBox)
+Live: [delta-box.vercel.app](https://delta-box.vercel.app) · Repo: [github.com/Mohammad-Adnan-Shakil/DeltaBox](https://github.com/Mohammad-Adnan-Shakil/DeltaBox)
 
 ---
 
-## What It Does
+## What it does
 
-| Feature | Description |
-|---|---|
-| 🧠 **Apex Intelligence** | AI race outcome prediction — blended XGBoost + Random Forest ensemble, with confidence scoring and explicit model-disagreement flagging. Curated preset scenarios for first-time users. |
-| 🛠️ **Race Engineer** | Live-paddock strategy tool — pulls real race state from OpenF1 (Live sessions or Replay mode against any past race, with a lap scrubber), runs a 6-scenario rule-based engine (undercut, overcut, optimal pit window, threat assessment, safety car contingency, championship impact), and layers a Groq-powered chat (`llama-3.1-8b-instant`) on top for natural-language strategy Q&A. |
-| 🔀 **Delta Analyst** | Lap-by-lap telemetry comparison between two drivers (speed, throttle, brake), sourced live from OpenF1 |
-| 🏆 **Live Standings & Driver Pages** | Driver and constructor standings synced from Jolpica, with individual driver detail pages showing real career stats |
-| 📅 **Race Calendar** | Full season with completed/upcoming status and team-colored podium results |
-| 📜 **Activity History** | Persistent, per-user history (capped at 20 entries) across Apex Intelligence, Race Engineer, and Delta Analyst, surfaced on Profile |
-| 🔐 **Auth** | Custom JWT + RBAC with refresh tokens, safe under concurrent requests (see below) |
-
----
-
-## Model Performance
-
-- **R² = 0.66**, **MAE = ±2.19 positions** — blended XGBoost + Random Forest ensemble
-- Trained on **1,951 samples** of real F1 race data sourced from Jolpica
-- These are the live numbers rendered in the app itself, not a separate marketing figure
-
----
-
-## Engineering Highlights
-
-Real problems solved during hardening, not tutorial-shaped ones:
-
-- **A prediction pipeline that looked correct but was silently broken.** Every Apex Intelligence prediction was running on generic default feature values instead of real per-driver race history — the model still returned confident-looking numbers regardless of which driver was selected. Root cause: a boot-time database seeding guard checked total row count, which was fooled by schedule-only rows from an earlier migration, so the real results-sync step silently never fired. Found by refusing to accept a "no bug found" report that contradicted an earlier real observation, then tracing it to the actual guard condition. Fixed to be self-sustaining — no manual re-seeding required as the season progresses.
-- **A third-party API bug disguised as a data-availability issue.** OpenF1's telemetry endpoint was silently returning empty results — not an error — because of invalid query parameters (`lap_number`/`limit` aren't valid OpenF1 filters). It took ruling out two more plausible explanations first before finding the real cause and fixing it with correct `date>=`/`date<=` range params.
-- **A production deploy pipeline that failed for several different wrong reasons before the real one.** Chased through a health-check-status theory and a Neon database connection-pooling misconfiguration (fixed by switching to Neon's pooled endpoint with tuned HikariCP settings) before finding the actual cause: JVM cold-start time on CPU-throttled hosting exceeding the platform's port-detection window. Fixed at the source with explicit port-binding configuration.
-- **JWT refresh with real concurrency handling.** Multiple simultaneous requests hitting an expired token share a single in-flight refresh call instead of each independently racing to refresh — verified by testing N concurrent requests and confirming exactly one refresh call fires.
-- **A deploy-target misconfiguration that masked itself for hours.** Auto-deploy was silently pointed at a different Render service than the one actually serving production traffic, making fixes appear to succeed in logs while never reaching real users. Found by tracing actual service identifiers, not by assumption.
-- **Exception-to-HTTP-status mapping done properly.** Authentication failures, authorization failures, and not-found conditions previously fell through to generic 500s; each now maps to its correct status (401/403/404) via typed exception handling.
+- **Apex Intelligence** — race finishing-position prediction from a Random Forest model (XGBoost is evaluated alongside as a reference, not served), with an 80% empirical prediction interval and a grid-position what-if that re-runs the real model for alternative starting positions.
+- **Race Engineer** — live or replay race-strategy tool pulling real session state from OpenF1, a rule-based scenario engine (undercut, overcut, pit window, threat assessment, safety car contingency, championship impact), plus a Groq-powered (`llama-3.1-8b-instant`) chat for strategy questions.
+- **Delta Analyst** — lap-by-lap telemetry comparison between two drivers (speed, throttle, brake), sourced from OpenF1.
+- **Live standings, race calendar, and driver pages** — synced daily from Jolpica (Ergast-compatible), backed by a historical archive going back to 1950.
+- **Auth and activity history** — custom JWT + RBAC with refresh tokens, and per-user activity history across the three features above.
 
 ---
 
 ## Architecture
-React Frontend (Vercel)
-↓ REST + JWT (access + refresh tokens)
-Spring Boot Backend (Render, Docker)
-↓ REST/HTTP                    ↓ REST/HTTP
-Flask ML Microservice          OpenF1 / Jolpica / Groq
-(Render, separate deploy)
-├── XGBoost model (.pkl)
-├── Random Forest model (.pkl)
-└── Blended ensemble output
-↓
-Neon Postgres (pooled connection)
 
-Backend, frontend, and ML service each deploy independently — a change to the ML model doesn't require redeploying the API, and vice versa. The real cost of this choice: three separate services to keep alive, three separate cold-start behaviors to manage on free-tier hosting, and one very real bug where two of them got out of sync on which one was "live."
+```mermaid
+graph LR
+    FE["React + Vite<br/>(Vercel)"] --> BE["Spring Boot 3.2.5 / Java 21<br/>(Render, Docker)"]
+    BE --> ML["Flask ML service<br/>(Render, gunicorn)"]
+    BE --> DB[("Neon Postgres")]
+    ML --> DB
+    BE --> JOLPICA["Jolpica"]
+    BE --> OPENF1["OpenF1"]
+    BE --> GROQ["Groq (llama-3.1-8b-instant)"]
+```
 
----
-
-## Tech Stack
-
-**Backend** — Java 21, Spring Boot 3.2.5, custom JWT + RBAC (not Spring Security defaults), JPA/Hibernate, Neon Postgres (pooled), deployed via Docker on Render.
-
-**Frontend** — React 19, Tailwind CSS, Framer Motion, deployed on Vercel.
-
-**ML Service** — Python 3.11, Flask + Gunicorn, XGBoost + Random Forest ensemble, deployed as a standalone Render service.
-
-**External APIs** — Jolpica (race/standings data), OpenF1 (telemetry + live/historical race state), Groq (AI chat).
-
-**Infra** — Render (backend + ML, Docker), Vercel (frontend), GitHub Actions + UptimeRobot (redundant keep-alive to prevent free-tier idle spin-down).
+Three independently deployed services: the React frontend on Vercel, the Spring Boot backend and the Flask ML service both on Render, sharing one Neon Postgres database. The backend is the only service that talks to Jolpica, OpenF1, and Groq; the ML service only talks to the database and the backend.
 
 ---
 
-## Local Setup
+## Model and evaluation
 
-### Prerequisites
-Java 21+, Node.js 18+, Python 3.11+, a PostgreSQL connection (Neon or local).
+The served model is a Random Forest regressor predicting finishing position. XGBoost is trained and evaluated alongside it as a reference, not served. Both use 11 point-in-time features (career and recent-form averages, circuit history, grid position, team-at-circuit history, career race count) computed directly in SQL from the database by one shared Python module used for both training and serving, so the features a model sees in training are exactly what it sees at inference time (parity-tested).
 
-### Backend
+Training data is restricted to 2020+ classified finishers, with a time-based split (not a random split) so evaluation never trains on future races relative to the test set. Extending the training window further back (2010+, 2014+, 2018+, 2022+) was tested and did not improve MAE — it stayed in the ~2.35–2.37 range regardless of how much older data was added.
+
+| Model | 2025 held-out MAE | 2025 held-out R² | 2026 MAE | 2026 R² |
+|---|---|---|---|---|
+| Random Forest (served) | 2.37 | 0.65 | 2.23 | 0.70 |
+| XGBoost (reference) | 2.50 | 0.62 | 2.36 | 0.66 |
+| RF + XGBoost blend | 2.42 | 0.64 | 2.27 | 0.69 |
+| Grid-position-only baseline | 2.80 | 0.40 | 2.75 | 0.41 |
+
+Blending RF and XGBoost performs worse than Random Forest alone on both years, which is why the blend isn't served.
+
+Latency, measured locally (not production): ~23 ms p50 end to end, of which ~12 ms is model inference and ~7 ms is the feature queries.
+
+---
+
+## Uncertainty
+
+Predictions ship with an 80% empirical prediction interval built from held-out residuals (q80 = 3.75 positions), plus a full finishing-position distribution derived from the residual PMF rather than just a point estimate. Coverage was validated against the actual 2026 season: 88.18% of results landed inside the interval.
+
+RF/XGBoost disagreement was tested as a possible per-prediction confidence signal — the hypothesis that races where the two models disagree more are races where either is more likely to be wrong. Measured on the 2025 held-out set, the Spearman correlation between disagreement and actual error was 0.009: no usable relationship, so it was dropped rather than shipped as a confidence indicator.
+
+---
+
+## Security
+
+- JWT access tokens expire in 15 minutes; refresh tokens in 7 days.
+- Role-based access control gates admin routes.
+- Refresh tokens are rejected if presented as a bearer (access) token.
+- The two LLM-backed endpoints (Race Engineer chat, telemetry analysis) are rate-limited per-IP and globally.
+- The backend and ML service authenticate to each other with a shared internal token.
+- The backend fails fast at boot if the JWT signing secret is weak.
+
+---
+
+## Engineering highlights
+
+- **Training/serving skew.** Feature computation used to live in two places — the offline training script and the Flask service — and they could silently drift apart. Moved both onto one shared Python module that builds the 11 features from SQL, so training and serving are now parity-tested against the same code path instead of two implementations that happened to agree.
+- **A silent ingestion truncation.** Jolpica (the Ergast-compatible data source) paginates at 100 rows per page. Ingestion that didn't paginate past the first page silently truncated every season's results to 100 rows — no error, just an incomplete historical archive.
+- **A confidence signal that didn't hold up.** RF/XGBoost disagreement looked like a reasonable proxy for prediction confidence. Measured against actual error on the 2025 held-out set, it had a Spearman correlation of 0.009 — effectively none — so it was removed instead of shipped.
+- **A connection-pool leak on error paths.** The ML service's database work wrapper didn't release the pooled connection back on every exit path (including 404-style not-found cases), leaking one connection per miss until the pool was exhausted under sustained traffic. Fixed by routing every return path, success or failure, through the same release.
+- **Race sync replaced delete-and-rebuild with upsert.** The daily sync job used to delete all races for a season and reinsert them, which is unsafe under concurrent reads and discards primary keys. Replaced with an upsert keyed on `(season, round)`.
+- **Rate limiter lock scope and spoofable client IP.** The LLM rate limiter originally read the first entry in `X-Forwarded-For`, which a client can set to anything, letting a request claim a fresh per-IP bucket at will. Fixed to read the right-most entry (the one Render's proxy appends). The lock was also narrowed from one shared lock to a per-client lock, so unrelated clients no longer serialize behind each other's rate-limit checks.
+
+---
+
+## Known limitations
+
+- Both Render services are on the free tier, so cold starts after idle periods are real and user-visible, despite a keep-alive job.
+- The latency numbers above are local measurements, not production — production adds a network hop between services plus Render's cold-start variance.
+- The Random Forest model carries a mild pessimistic bias (its predictions skew slightly worse than actual finishing position on average).
+- The what-if simulator's only input is grid position; it doesn't model pit strategy, weather, or tyre choice.
+- Feature importances are global (impurity-based from the trained trees), not per-prediction explanations.
+- Flyway is disabled in production; schema changes are applied manually against Neon.
+
+---
+
+## Data
+
+The historical archive (standings, race results, driver pages) is ingested from Jolpica back to 1950. The production database itself holds 2020–2026, which is also the model's training window. A daily sync job runs at 06:00 UTC and upserts races by `(season, round)`.
+
+---
+
+## Run locally
+
+Prerequisites: Java 21+, Node.js 18+, Python 3.11+, a PostgreSQL connection (Neon or local).
+
 ```bash
+# Backend
 cd backend
 ./mvnw spring-boot:run
-```
 
-### ML Service
-```bash
+# ML service
 cd ml-service
-pip install -r requirements.txt --break-system-packages
+pip install -r requirements.txt
 python app.py
-```
 
-### Frontend
-```bash
+# Frontend
 cd frontend
 npm install
 npm run dev
 ```
 
-### Environment Variables
-```env
-SPRING_DATASOURCE_URL=jdbc:postgresql://...          # Neon pooled connection string
-JWT_SECRET_KEY=...
-ML_SERVICE_URL=http://localhost:5000
-GROQ_API_KEY=...
-PORT=8080
-```
+Environment variables (names only — see [DEPLOY.md](./DEPLOY.md) for the full list, what each one does, and deployment steps):
+
+**Backend:** `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`, `JWT_SECRET_KEY`, `JWT_EXPIRATION_MS`, `ML_SERVICE_URL`, `ML_SERVICE_TOKEN`, `GROQ_API_KEY`, `OPENF1_API_URL`, `FRONTEND_URL`, `PORT`
+
+**ML service:** `DATABASE_URL`, `ML_SERVICE_TOKEN`, `PORT`
+
+---
+
+## Tests
+
+Backend: 77 tests. ML service: 24 tests, plus 8 database-gated tests that only run with a live database connection.
 
 ---
 
